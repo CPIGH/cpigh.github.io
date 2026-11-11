@@ -1,0 +1,5 @@
+# Files that operating systems and Office create on their own
+.DS_Store
+Thumbs.db
+desktop.ini
+~$*
