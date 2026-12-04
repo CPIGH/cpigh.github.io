@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Data Explorer — Child Health 2050</title>
+  <meta name="description" content="Child and adolescent mortality by country and region over time, and what explains each country's gap to the North Atlantic, cause by cause." />
+  <meta property="og:title" content="Data Explorer — Child Health 2050" />
+  <meta property="og:description" content="Child and adolescent mortality by country and region over time, and what explains each country's gap to the North Atlantic, cause by cause." />
+  <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="../assets/css/site.css" />
+  <link rel="stylesheet" href="explorer.css" />
+  <script type="module" src="js/explorer.js"></script>
+</head>
+<body>
+  <nav class="site-nav"><div class="wrap">
+    <a class="brand" href="../">Child Health 2050</a>
+    <a class="tool" href="../data/" aria-current="page">Data Explorer</a>
+    <a class="tool" href="../trajectories/">Future Trajectories</a>
+  </div></nav>
+
+  <main class="wrap dx">
+    <h1>Data Explorer</h1>
+    <p class="tagline">Child health by country and region, as the sources published it.</p>
+
+    <div class="dx-tabs" role="tablist" aria-label="View">
+      <button type="button" role="tab" data-view="trends">Trends over time</button>
+      <button type="button" role="tab" data-view="gap">Causes of the gap to the North Atlantic</button>
+    </div>
+
+    <section class="picker-block">
+      <h2 class="block-title">Locations <span class="dx-max">up to three</span></h2>
+      <div id="picker"></div>
+      <p class="dx-flash" id="flash" role="status" hidden></p>
+    </section>
+
+    <div class="dx-layout">
+      <aside class="dx-side" aria-label="What to show">
+        <div id="side-trends">
+          <fieldset><legend>Sex</legend>
+            <label class="opt"><input type="radio" name="sex" value="3"> Both</label>
+            <label class="opt"><input type="radio" name="sex" value="1"> Male</label>
+            <label class="opt"><input type="radio" name="sex" value="2"> Female</label>
+          </fieldset>
+        </div>
+        <div id="side-gap" hidden></div>
+      </aside>
+      <section class="dx-main" id="main" aria-live="polite">
+        <p class="dx-empty">Loading…</p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

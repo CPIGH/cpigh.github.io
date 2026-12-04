@@ -1,23 +1,42 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <!-- Placeholder: delete the robots line when the real site launches. -->
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Compass: child survival, nutrition and drinking water by country, with the causes of child deaths, from the UN and WHO's published estimates.">
+  <!-- Keep until the site launches; delete this line to let search engines index it. -->
   <meta name="robots" content="noindex">
-  <title>Child Health 2050</title>
-  <style>
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 0 16px;
-           font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-           color: #1f2933; background: #f7f7f5; text-align: center; }
-    h1 { font-weight: 600; margin: 0 0 .5rem; }
-    p { margin: 0; color: #52606d; }
-  </style>
+  <meta name="color-scheme" content="light">
+  <title>Compass | Child Health 2050</title>
+  <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="home/home.css">
+  <script type="module" src="home/app.js"></script>
 </head>
 <body>
-  <main>
-    <h1>Child Health 2050</h1>
-    <p>Website coming soon.</p>
-  </main>
-</body>
-</html>
+<a class="skip" href="#explorer">Skip to explorer</a>
+<header class="site-header">
+ <a class="brand" href="./" aria-label="Compass home"><svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="none" stroke="currentColor"/><path d="m27 10-3 14-11 6 3-14Z" fill="currentColor"/><path d="m27 10-7 10-7 10 3-14Z" fill="#bfd6c6"/></svg><span>Compass<small>CHILD HEALTH 2050</small></span></a>
+ <nav aria-label="Main navigation"><a href="#explorer">Country explorer</a><a href="#evidence">Policy evidence</a><a href="data/">Data Explorer</a><a href="trajectories/">Future Trajectories</a><button class="text-button" data-action="about">About the data ↗</button></nav>
+</header>
+<main>
+ <section class="hero" aria-labelledby="hero-title">
+  <div class="hero-copy"><p class="eyebrow">A CHILD SURVIVAL INTELLIGENCE WORKSPACE</p><h1 id="hero-title">Explore the progress.<br><em>Understand the pathways.</em></h1><p>Bring country trajectories, comparable contexts, and the causes of child deaths into one view.</p></div>
+  <div class="hero-art" aria-hidden="true"><svg viewBox="0 0 260 230"><g fill="none" stroke="#90b6a5" opacity=".45"><circle cx="134" cy="114" r="93"/><circle cx="134" cy="114" r="68"/><circle cx="134" cy="114" r="40"/><path d="M22 114h224M134 3v222M54 34l160 160M54 194 214 34" stroke-dasharray="2 7"/></g><g fill="#91b29d" font-family="sans-serif" font-size="10"><text x="130" y="13">N</text><text x="241" y="118">E</text><text x="130" y="226">S</text><text x="13" y="118">W</text></g><path d="m173 45-22 86-56 52 22-86Z" fill="#a8cdb8"/><path d="m173 45-39 69-39 69 22-86Z" fill="#f5f2e7"/><circle cx="134" cy="114" r="5" fill="#143e35"/></svg><span>Evidence for the journey ahead</span></div>
+ </section>
+ <div class="data-banner"><p id="banner-sources">Estimates as the UN and WHO publish them.</p><button data-action="about" class="text-button">Data notes <span aria-hidden="true">↗</span></button></div>
+ <section id="explorer" class="explorer-section" aria-labelledby="explorer-title">
+  <div class="workspace-top"><div><p class="eyebrow">COUNTRY EXPLORER</p><h2 id="explorer-title">Start with a country</h2></div><button id="export" class="primary-button" disabled><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg>Download briefing</button></div>
+  <div class="control-bar"><div class="select-field"><label for="country">Country</label><select id="country"><option value="">Choose a country…</option></select></div><div class="select-field"><label for="indicator">Indicator</label><select id="indicator"></select></div><div class="control-note"><span class="live-dot"></span><span id="year-span">2000–2024</span> <small>Annual estimates</small></div></div>
+  <div id="workspace"></div>
+ </section>
+ <section id="evidence" class="evidence-section" aria-labelledby="evidence-title"><div class="section-heading"><div><p class="eyebrow">FROM PATTERNS TO POLICY QUESTIONS</p><h2 id="evidence-title">Evidence behind the pathways</h2></div><span class="subtle-badge">In preparation</span></div><p class="section-intro">Candidate policy episodes, each with its source, implementation evidence and remaining gaps, will open here.</p><div id="episodes"><div class="evidence-empty"><strong>Policy episode records are in preparation.</strong>Candidate episodes are being extracted and reviewed before they are shown. Until then this section is a placeholder.</div></div><div class="principle-note"><span aria-hidden="true">↳</span><p>Policies sit within wider systems. Timing and co-occurrence do not establish causation. No synthesis can be more confident than its underlying episodes.</p></div></section>
+ <section id="further" class="evidence-section" aria-labelledby="further-title"><div class="section-heading"><div><p class="eyebrow">GO FURTHER</p><h2 id="further-title">More from Child Health 2050</h2></div></div>
+  <div class="explore-grid">
+   <a class="explore-card" href="data/"><span class="eyebrow">DATA EXPLORER</span><strong>Trends for every country and region</strong><span>Compare up to three places over time, and see what explains each country's gap to the North Atlantic, cause by cause and age by age.</span><span class="arrow" aria-hidden="true">↗</span></a>
+   <a class="explore-card" href="trajectories/"><span class="eyebrow">FUTURE TRAJECTORIES</span><strong>Where each country is heading by 2050</strong><span>How far each country would close the distance to the target on five child health indicators if recent trends continue.</span><span class="arrow" aria-hidden="true">↗</span></a>
+  </div>
+ </section>
+</main>
+<footer><a class="footer-brand" href="#">Compass <span>/ Child Health 2050</span></a><p id="footer-built"></p><button class="text-button" data-action="about">Sources &amp; methodology ↗</button></footer>
+<div id="announcer" class="sr-only" role="status" aria-live="polite"></div>
+<dialog id="detail-dialog" aria-labelledby="dialog-title"><div class="dialog-header"><span id="dialog-kicker" class="eyebrow"></span><button id="close-dialog" class="icon-button" aria-label="Close details">✕</button></div><div id="dialog-body"></div></dialog>
+</body></html>

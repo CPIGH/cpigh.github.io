@@ -1,0 +1,79 @@
+/* Data Explorer. The site's tokens and shared pieces (nav, picker, chips, options
+   disclosure, download row) come from assets/css/site.css; this file holds only what is
+   particular to this page. Chart ink follows the same rules as Future Trajectories: no
+   grey text in a figure, colour only on the marks. */
+
+.wrap.dx, .site-nav .wrap { max-width: 1120px; }
+
+/* View switch */
+.dx-tabs { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0 0 1.4rem; }
+.dx-tabs button {
+  font: inherit; font-size: 0.95rem; color: var(--muted); background: none; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 999px; padding: 0.35rem 1rem;
+}
+.dx-tabs button:hover { color: var(--fg); border-color: var(--fg); }
+.dx-tabs button[aria-selected="true"] { color: var(--bg); background: var(--fg); border-color: var(--fg); }
+
+.dx-max { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--muted); margin-left: 0.4rem; }
+.dx-flash { margin: 0.4rem 0 0; font-size: 0.88rem; color: var(--fg); }
+
+/* Controls on the left, the figure on the right; one column on a narrow screen. */
+.dx-layout { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 2rem; align-items: start; }
+@media (max-width: 760px) { .dx-layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; } }
+.dx-side { position: sticky; top: 1rem; }
+@media (max-width: 760px) { .dx-side { position: static; } }
+.dx-side fieldset { border: 0; padding: 0; margin: 0 0 1.2rem; }
+.dx-side legend {
+  font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600;
+  color: var(--muted); margin-bottom: 0.35rem; padding: 0;
+}
+.dx-side .opt { display: flex; gap: 0.45rem; align-items: baseline; font-size: 0.93rem; padding: 0.12rem 0; cursor: pointer; }
+.dx-side .opt:has(input:disabled) { color: var(--muted); cursor: default; }
+.dx-side input[type="range"] { width: 100%; accent-color: var(--accent); }
+.dx-side output { font-weight: 600; }
+
+.dx-main { min-width: 0; }
+.dx-main.loading { opacity: 0.55; transition: opacity 0.2s; }
+.dx-fig { margin-top: 0; }
+.dx-fig + .dx-fig { border-top: 1px solid var(--line); padding-top: 1.5rem; }
+.dx-empty { color: var(--muted); padding: 2rem 0; }
+.dx-missing, .dx-source { font-size: 0.85rem; color: var(--muted); margin: 0.6rem 0 0; max-width: 70ch; }
+.dx-panel-title { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; margin: 0 0 0.4rem; }
+.dx-gap-grid.two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1.5rem; }
+@media (max-width: 1000px) { .dx-gap-grid.two { grid-template-columns: minmax(0, 1fr); } }
+.dx-method { margin-top: 1.5rem; font-size: 0.9rem; max-width: 75ch; }
+.dx-method summary { cursor: pointer; color: var(--muted); }
+.dx-table table { font-size: 0.82rem; border-collapse: collapse; }
+.dx-table th, .dx-table td { padding: 0.2rem 0.5rem; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.dx-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Legend: a swatch carries the colour, the name stays in the text colour. */
+.dx-legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1.1rem; font-size: 0.88rem; margin: 0 0 0.4rem; }
+.dx-legend span { display: inline-flex; align-items: center; gap: 0.4rem; }
+.sw { display: inline-block; width: 14px; height: 3px; border-radius: 2px; flex: none; }
+
+/* Chart ink */
+.dx-svg { display: block; max-width: 100%; height: auto; overflow: visible; }
+.dx-svg:focus { outline: none; }
+.dx-svg:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dx-svg text { font-size: 12.5px; fill: var(--fg); font-family: inherit; }
+.dx-svg .dx-tick { font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.dx-svg .dx-value { font-variant-numeric: tabular-nums; }
+.dx-grid { stroke: var(--chart-grid); stroke-width: 1; }
+.dx-axis, .dx-zero { stroke: var(--chart-axis); stroke-width: 1; }
+.dx-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.dx-cross { stroke: var(--chart-axis); stroke-width: 1; stroke-dasharray: 3 3; }
+.dx-dot.ring { stroke: var(--chart-surface); stroke-width: 2; }
+.dx-hit, .dx-bar-hit { fill: transparent; stroke: none; }
+.dx-hit { cursor: crosshair; }
+.dx-bar:hover .dx-bar-hit { fill: var(--card); }
+
+/* Tooltip */
+.dx-tip {
+  position: fixed; z-index: 20; pointer-events: none; min-width: 10rem; max-width: 18rem;
+  background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12); padding: 0.5rem 0.7rem; font-size: 0.84rem; line-height: 1.45;
+}
+.dx-tip-row { display: flex; align-items: center; gap: 0.45rem; }
+.dx-tip-row b { margin-left: auto; padding-left: 0.8rem; font-variant-numeric: tabular-nums; }
+.dx-tip-unit { color: var(--muted); font-size: 0.78rem; margin-top: 0.2rem; }

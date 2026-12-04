@@ -1,0 +1,305 @@
+// The Data Explorer: pick up to three locations, then either a trend over time or how a
+// country's gap to the North Atlantic splits by cause.
+//
+// Lazy by design. On load the page fetches only three small index files (locations, the
+// indicator catalogue, the decomposition index). An indicator's file is fetched when it is
+// first shown and a country's decomposition when that country is first shown; data.js
+// caches both, so switching back is instant. State lives in the URL, so any view can be
+// shared as a link.
+
+import { locations, indicatorIndex, indicator, decompositionIndex, decomposition } from "../../assets/js/data.js";
+import { locationPicker } from "../../assets/js/location-picker.js";
+import { optionsPanel } from "../../assets/js/figure-options.js";
+import { serializeStandaloneSvg, svgToPngBlob, saveBlob } from "../../assets/js/svg-standalone.js";
+import { num } from "../../assets/js/format.js";
+import { lineChart, barChart } from "./charts.js";
+
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const MAX = 3;                       // three series colours, validated as a set
+const SEX = { 3: "Both sexes", 1: "Male", 2: "Female" };
+
+const [LJ, IX, DX] = await Promise.all([locations(), indicatorIndex(), decompositionIndex()]);
+// The project's own CIH regions are computed for Future Trajectories; no source publishes
+// them, so they have nothing to show here.
+const LOCS = Object.fromEntries(Object.entries(LJ.locations).filter(([c]) => !c.startsWith("CIH_")));
+const name = (c) => LOCS[c]?.label ?? DX.countries[c] ?? c;
+const lastYear = DX.meta.years.at(-1);
+
+// ---- State, from and to the URL ------------------------------------------------------
+
+const q = new URLSearchParams(location.search);
+const state = {
+  view: q.get("view") === "gap" ? "gap" : "trends",
+  locs: (q.get("loc") ?? "NGA,WORLD").split(",").filter((c) => LOCS[c]).slice(0, MAX),
+  ind: IX.indicators[q.get("ind")] ? q.get("ind") : "u5mr",
+  sex: [1, 2, 3].includes(+q.get("sex")) ? +q.get("sex") : 3,
+  measure: DX.measures.some((m) => m.id === q.get("m")) ? q.get("m") : "u20",
+  year: DX.meta.years.includes(+q.get("year")) ? +q.get("year") : lastYear,
+};
+function syncUrl() {
+  const u = new URLSearchParams({ view: state.view, loc: state.locs.join(",") });
+  if (state.view === "trends") { u.set("ind", state.ind); if (state.sex !== 3) u.set("sex", state.sex); }
+  else { u.set("m", state.measure); if (state.year !== lastYear) u.set("year", state.year); }
+  history.replaceState(null, "", `?${u}`);
+}
+
+// Colour follows the location, not its position: removing one never repaints the others.
+const slotOf = new Map();
+function assignSlots() {
+  for (const c of [...slotOf.keys()]) if (!state.locs.includes(c)) slotOf.delete(c);
+  for (const c of state.locs) {
+    if (slotOf.has(c)) continue;
+    const used = new Set(slotOf.values());
+    slotOf.set(c, [1, 2, 3].find((s) => !used.has(s)));
+  }
+}
+
+// ---- Controls --------------------------------------------------------------------------
+
+const picker = locationPicker($("#picker"), LOCS, state.locs, (next) => {
+  if (next.length > MAX) {
+    picker.set(state.locs);
+    flash(`Up to ${MAX} locations at a time. Remove one to add another.`);
+    return;
+  }
+  state.locs = next;
+  render();
+});
+function flash(text) {
+  const f = $("#flash");
+  f.textContent = text; f.hidden = false;
+  clearTimeout(flash.t); flash.t = setTimeout(() => { f.hidden = true; }, 5000);
+}
+
+$("#side-trends").insertAdjacentHTML("afterbegin", IX.groups.map((g) =>
+  `<fieldset><legend>${esc(g.label)}</legend>${g.items.map((id) =>
+    `<label class="opt"><input type="radio" name="ind" value="${id}"> ${esc(IX.indicators[id].label)}</label>`).join("")}
+   </fieldset>`).join(""));
+$("#side-gap").insertAdjacentHTML("afterbegin",
+  `<fieldset><legend>Measure</legend>${DX.measures.map((m) =>
+    `<label class="opt"><input type="radio" name="measure" value="${m.id}"> ${esc(m.label)}</label>`).join("")}
+   </fieldset>
+   <fieldset><legend>Year</legend>
+     <input id="year" type="range" min="${DX.meta.years[0]}" max="${lastYear}" step="1" aria-label="Year">
+     <output id="year-out"></output>
+   </fieldset>`);
+
+document.addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.name === "ind") state.ind = t.value;
+  else if (t.name === "sex") state.sex = +t.value;
+  else if (t.name === "measure") state.measure = t.value;
+  else return;
+  render();
+});
+$("#year").addEventListener("input", (e) => { state.year = +e.target.value; render(); });
+for (const b of document.querySelectorAll(".dx-tabs [data-view]")) {
+  b.addEventListener("click", () => { state.view = b.dataset.view; render(); });
+}
+
+function paintControls() {
+  for (const b of document.querySelectorAll(".dx-tabs [data-view]")) {
+    b.setAttribute("aria-selected", String(b.dataset.view === state.view));
+  }
+  $("#side-trends").hidden = state.view !== "trends";
+  $("#side-gap").hidden = state.view !== "gap";
+  for (const r of document.querySelectorAll("input[name=ind]")) r.checked = r.value === state.ind;
+  const sexes = IX.indicators[state.ind].sexes;
+  for (const r of document.querySelectorAll("input[name=sex]")) {
+    r.disabled = !sexes.includes(+r.value);
+    r.checked = +r.value === state.sex;
+  }
+  for (const r of document.querySelectorAll("input[name=measure]")) r.checked = r.value === state.measure;
+  $("#year").value = state.year;
+  $("#year-out").textContent = state.year;
+}
+
+// ---- Downloads and tables ----------------------------------------------------------------
+
+function stamp() {
+  const d = new Date();
+  return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+}
+const csvCell = (v) => (v == null ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+const toCsv = (rows) => rows.map((r) => r.map(csvCell).join(",")).join("\n") + "\n";
+
+// The "Data and download" disclosure under a figure: its table, then SVG, PNG and CSV.
+function extras(fig, svgs, tableHtml, csvRows, base) {
+  const panel = optionsPanel(fig);
+  panel.innerHTML = `<div class="table-scroll dx-table">${tableHtml}</div>
+    <div class="fig-download"><span class="fig-download-label">Download</span>
+      ${svgs.length ? `<button type="button" class="chip" data-f="svg">SVG</button>
+      <button type="button" class="chip" data-f="png">PNG</button>` : ""}
+      <button type="button" class="chip" data-f="csv">Data (CSV)</button></div>`;
+  panel.querySelector(".fig-download").addEventListener("click", async (e) => {
+    const f = e.target.closest("[data-f]")?.dataset.f;
+    if (!f) return;
+    const file = `${base}_${stamp()}`;
+    if (f === "csv") saveBlob(new Blob([toCsv(csvRows)], { type: "text/csv" }), `${file}.csv`);
+    // A figure with two panels downloads each as its own file.
+    svgs.forEach(async (svg, i) => {
+      const n = svgs.length > 1 ? `${file}_${i + 1}` : file;
+      if (f === "svg") saveBlob(new Blob([serializeStandaloneSvg(svg)], { type: "image/svg+xml" }), `${n}.svg`);
+      if (f === "png") saveBlob(await svgToPngBlob(svg), `${n}.png`);
+    });
+  });
+}
+
+// ---- Views ---------------------------------------------------------------------------------
+
+let token = 0;                       // a slow fetch must not paint over a newer view
+async function render() {
+  assignSlots();
+  paintControls();
+  syncUrl();
+  const mine = ++token;
+  const main = $("#main");
+  if (!state.locs.length) {
+    main.innerHTML = `<p class="dx-empty">Choose a country or region above to start.</p>`;
+    return;
+  }
+  const slow = setTimeout(() => { if (mine === token) main.classList.add("loading"); }, 150);
+  try {
+    const html = state.view === "trends" ? await trends(main) : await gap(main);
+    if (mine !== token) return;
+    html();
+  } catch (err) {
+    if (mine === token) main.innerHTML = `<p class="dx-empty">Could not load the data: ${esc(err.message)}</p>`;
+  } finally {
+    clearTimeout(slow);
+    if (mine === token) main.classList.remove("loading");
+  }
+}
+
+// Each view fetches first and returns a function that paints, so nothing is drawn from
+// data that a newer selection has already replaced.
+async function trends(main) {
+  const meta = IX.indicators[state.ind];
+  const data = await indicator(state.ind);
+  const sex = meta.sexes.includes(state.sex) ? state.sex : 3;
+  const years = data.meta.years;
+  const series = state.locs.map((c) => ({
+    code: c, name: name(c), slot: slotOf.get(c), values: data.series[c]?.[sex] ?? years.map(() => null),
+  }));
+  const missing = series.filter((s) => !s.values.some(Number.isFinite));
+  const shown = series.filter((s) => s.values.some(Number.isFinite));
+
+  return () => {
+    main.innerHTML = `<div class="figure dx-fig">
+        <h2>${esc(meta.label)}</h2>
+        <p class="sub">${esc(meta.unit)} · ${SEX[sex]}${sex !== state.sex ? ` (${esc(meta.note ?? "this indicator is published for both sexes together only")})` : ""}</p>
+        <div class="dx-legend">${shown.map((s) =>
+          `<span><i class="sw" style="background:var(--series-${s.slot})"></i>${esc(s.name)}</span>`).join("")}</div>
+        <div class="chart-host"></div>
+        ${missing.length ? `<p class="dx-missing">No ${esc(meta.short.toLowerCase())} data for ${missing.map((s) => esc(s.name)).join(" or ")}.</p>` : ""}
+        <p class="dx-source">Source: ${esc(meta.source)}.${meta.note && sex === state.sex ? ` ${esc(meta.note)}` : ""}
+          Values as published, rounded to four significant figures.</p>
+      </div>`;
+    const fig = $(".dx-fig", main);
+    const host = $(".chart-host", fig);
+    if (!shown.length) { host.innerHTML = `<p class="dx-empty">Nothing to plot.</p>`; return; }
+    const svg = lineChart(host, {
+      years, series: shown, zero: meta.direction === "lower" || meta.unit.startsWith("%"),
+      sparse: !!meta.sparse, unit: meta.unit,
+      title: `${meta.label}, ${meta.unit}, ${shown.map((s) => s.name).join(", ")}`,
+    });
+    const table = `<table><thead><tr><th>Location</th>${years.map((y) => `<th class="num">${y}</th>`).join("")}</tr></thead>
+      <tbody>${shown.map((s) => `<tr><th>${esc(s.name)}</th>${s.values.map((v) =>
+        `<td class="num">${num(v)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+    const csv = [["location_code", "location", "indicator", "unit", "sex", "year", "value"]];
+    for (const s of shown) s.values.forEach((v, i) => {
+      if (Number.isFinite(v)) csv.push([s.code, s.name, meta.label, meta.unit, SEX[sex], years[i], v]);
+    });
+    extras(fig, [svg], table, csv, `${state.ind}_${shown.map((s) => s.code).join("-")}`);
+  };
+}
+
+async function gap(main) {
+  const ms = DX.measures.find((m) => m.id === state.measure);
+  const yi = DX.meta.years.indexOf(state.year);
+  const countries = state.locs.filter((c) => DX.countries[c]);
+  const others = state.locs.filter((c) => !DX.countries[c]);
+  const files = await Promise.all(countries.map((c) => decomposition(c)));
+  const isE0 = ms.id === "e0";
+
+  return () => {
+    main.innerHTML = files.map((f) => {
+      const m = f.measures[ms.id];
+      const own = m.country[yi], base = m.base[yi], g = isE0 ? base - own : own - base;
+      const said = isE0
+        ? `${num(own)} years, against ${num(base)} in the North Atlantic: ${num(Math.abs(g))} years ${g >= 0 ? "behind" : "ahead"}.`
+        : `${num(own)} ${esc(ms.unit)}, against ${num(base)} in the North Atlantic: ${g >= 0 ? `a gap of ${num(g)}` : `${num(-g)} lower`}.`;
+      return `<div class="figure dx-fig" data-iso="${f.iso3}">
+        <h2>${esc(f.name)}: ${esc(ms.label)}, ${state.year}</h2>
+        <p class="sub">${said} Each bar is one cause's part of the difference; together they add up to it.</p>
+        <div class="dx-gap-grid ${ms.ages.length > 1 ? "two" : ""}">
+          <div><h3 class="dx-panel-title">By cause of death</h3><div class="chart-host causes"></div></div>
+          ${ms.ages.length > 1 ? `<div><h3 class="dx-panel-title">By age at death</h3><div class="chart-host ages"></div></div>` : ""}
+        </div>
+      </div>`;
+    }).join("") +
+    (others.length ? `<p class="dx-missing">${others.map((c) => esc(name(c))).join(" and ")}: the decomposition is for single countries, so regions and income groups have none.</p>` : "") +
+    (!countries.length ? `<p class="dx-empty">Choose a country above to see its decomposition.</p>` : "") +
+    `<details class="dx-method"><summary>How this is calculated</summary>
+       <p>Each country is compared with the North Atlantic: 21 countries in Western Europe and North America
+       whose deaths and populations are pooled (${DX.meta.baselineCountries.join(", ")}). The difference in each
+       measure is split into the parts that come from each cause of death and age group, with the method of
+       ${esc(DX.meta.method)}. A positive part means the country's death rate from that cause, at those ages,
+       is higher than the North Atlantic's; a negative part means it is lower. ${esc(DX.meta.note)}</p>
+       <p>Deaths by cause and age are from ${esc(DX.meta.source)}. Neonatal mortality is deaths in the first 28 days
+       per birth. Both sexes together. The rates and life expectancy here are computed from WHO's estimates and can
+       differ from the UN's under Trends over time, sometimes by several years of life expectancy: the two
+       organisations estimate deaths separately.</p></details>`;
+
+    // Bars by cause and by age, for every country first, so countries shown together share
+    // one scale and a longer bar always means a bigger part.
+    const parts = files.map((f) => {
+      const m = f.measures[ms.id];
+      return {
+        f, m,
+        g: isE0 ? m.base[yi] - m.country[yi] : m.country[yi] - m.base[yi],
+        byCause: DX.causes.map((cause, k) => ({
+          name: cause, value: m.c.reduce((s, age) => s + (age[k][yi] ?? 0), 0),
+        })).sort((a, b) => b.value - a.value),
+        byAge: ms.ages.map((a, j) => ({ name: a, value: m.c[j].reduce((s, v) => s + (v[yi] ?? 0), 0) })),
+      };
+    });
+    const span = (rows) => [Math.min(0, ...rows.map((r) => r.value)), Math.max(0, ...rows.map((r) => r.value))];
+    const causeDomain = span(parts.flatMap((p) => p.byCause));
+    const ageDomain = span(parts.flatMap((p) => p.byAge));
+
+    parts.forEach(({ f, m, g, byCause, byAge }) => {
+      const fig = main.querySelector(`.dx-fig[data-iso="${f.iso3}"]`);
+      const slot = slotOf.get(f.iso3);
+      const unit = isE0 ? "years of life expectancy" : ms.unit;
+      const svgs = [barChart($(".causes", fig), {
+        rows: byCause, slot, unit, total: g, domain: causeDomain,
+        title: `${f.name}, ${ms.label}, ${state.year}, by cause`,
+      })];
+      if (ms.ages.length > 1) {
+        svgs.push(barChart($(".ages", fig), {
+          rows: byAge, slot, unit, total: g, domain: ageDomain,
+          title: `${f.name}, ${ms.label}, ${state.year}, by age`,
+        }));
+      }
+      const head = ms.ages.length > 1 ? ms.ages.map((a) => `<th class="num">${esc(a)}</th>`).join("") : "";
+      const table = `<table><thead><tr><th>Cause</th>${head}<th class="num">Total</th></tr></thead><tbody>${
+        byCause.map((r) => {
+          const k = DX.causes.indexOf(r.name);
+          const cells = ms.ages.length > 1 ? m.c.map((age) => `<td class="num">${num(age[k][yi])}</td>`).join("") : "";
+          return `<tr><th>${esc(r.name)}</th>${cells}<td class="num">${num(r.value)}</td></tr>`;
+        }).join("")}</tbody></table>`;
+      const csv = [["iso3", "country", "measure", "unit", "year", "age", "cause", "contribution"]];
+      ms.ages.forEach((a, j) => DX.causes.forEach((cause, k) =>
+        csv.push([f.iso3, f.name, ms.label, unit, state.year, a, cause, m.c[j][k][yi]])));
+      extras(fig, svgs, table, csv, `gap_${ms.id}_${f.iso3}_${state.year}`);
+    });
+  };
+}
+
+render();
+// Charts are drawn to the width they find, so a resize redraws them.
+let resizeT;
+addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(render, 200); });
