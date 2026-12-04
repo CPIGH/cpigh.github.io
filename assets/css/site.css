@@ -30,6 +30,13 @@ body {
 }
 .wrap { max-width: var(--maxw); margin-inline: auto; padding: 1.5rem 1.25rem 4rem; }
 
+/* Until launch: the banner across the top of every page (home/home.css has its twin for the
+   landing page). Delete both with the banners themselves. */
+.construction-banner { margin: 0; padding: 0.5rem 1.25rem; text-align: center; font-size: 0.9rem; font-weight: 600; background: #fdf0c9; color: #4d3500; border-bottom: 1px solid #e6cc80; }
+@media (prefers-color-scheme: dark) {
+  .construction-banner { background: #3b2d07; color: #f8dc94; border-bottom-color: #6b5313; }
+}
+
 /* top navigation (shared across every page) */
 .site-nav { border-bottom: 1px solid var(--line); }
 .site-nav .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.4rem; padding-block: 0.9rem; }
