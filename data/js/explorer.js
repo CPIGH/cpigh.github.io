@@ -268,11 +268,28 @@ async function gap(main) {
        differ from the UN's under Trends over time, sometimes by several years of life expectancy: the two
        organisations estimate deaths separately.</p></details>`;
 
-    // The rows: the broad groups or all detailed causes, each with the causes' positions in
-    // the files' component arrays.
-    const groups = state.causes === "all"
-      ? DX.causes.map((name, k) => ({ name, ks: [k] }))
-      : DX.broad.map((b) => ({ name: b.name, ks: b.causes.map((c) => DX.causes.indexOf(c)) }));
+    // Each broad group has a colour (explorer.css, --cause-1..4, and grey for "All other
+    // causes"), the same in both views, so a group looks alike whether it is one bar or many.
+    const OTHER = "All other causes";
+    const colorOf = (gi) => (DX.broad[gi].name === OTHER ? "var(--cause-other)" : `var(--cause-${gi + 1})`);
+    const sumOf = (m, ks) => m.c.reduce((s, age) => s + ks.reduce((t, k) => t + (age[k][yi] ?? 0), 0), 0);
+    // Largest first, but "All other causes" always last, as a residual.
+    const order = (a, b) => (a.name === OTHER) - (b.name === OTHER) || b.value - a.value;
+    // The rows: the broad groups as bars, or under "All 19 groups" a heading per broad group
+    // (with its total) and its causes as bars. Each bar row keeps its causes' positions in
+    // the files' component arrays (ks), for the table.
+    const rowsFor = (m) => {
+      const broad = DX.broad.map((b, gi) => {
+        const ks = b.causes.map((c) => DX.causes.indexOf(c));
+        return { name: b.name, ks, color: colorOf(gi), value: sumOf(m, ks) };
+      }).sort(order);
+      if (state.causes !== "all") return broad;
+      return broad.flatMap((grp) => [
+        { ...grp, heading: true },
+        ...grp.ks.map((k) => ({ name: DX.causes[k], ks: [k], color: grp.color, value: sumOf(m, [k]) }))
+          .sort(order),
+      ]);
+    };
     // Bars by cause and by age, for every country first, so countries shown together share
     // one scale and a longer bar always means a bigger part.
     const parts = files.map((f) => {
@@ -280,28 +297,24 @@ async function gap(main) {
       return {
         f, m,
         g: isE0 ? m.base[yi] - m.country[yi] : m.country[yi] - m.base[yi],
-        byCause: groups.map((grp) => ({
-          name: grp.name, ks: grp.ks,
-          value: m.c.reduce((s, age) => s + grp.ks.reduce((t, k) => t + (age[k][yi] ?? 0), 0), 0),
-        })).sort((a, b) => b.value - a.value),
+        byCause: rowsFor(m),
         byAge: ms.ages.map((a, j) => ({ name: a, value: m.c[j].reduce((s, v) => s + (v[yi] ?? 0), 0) })),
       };
     });
     const span = (rows) => [Math.min(0, ...rows.map((r) => r.value)), Math.max(0, ...rows.map((r) => r.value))];
-    const causeDomain = span(parts.flatMap((p) => p.byCause));
+    const causeDomain = span(parts.flatMap((p) => p.byCause.filter((r) => !r.heading)));
     const ageDomain = span(parts.flatMap((p) => p.byAge));
 
     parts.forEach(({ f, m, g, byCause, byAge }) => {
       const fig = main.querySelector(`.dx-fig[data-iso="${f.iso3}"]`);
-      const slot = slotOf.get(f.iso3);
       const unit = isE0 ? "years of life expectancy" : ms.unit;
       const svgs = [barChart($(".causes", fig), {
-        rows: byCause, slot, unit, total: g, domain: causeDomain,
+        rows: byCause, color: "var(--accent)", unit, total: g, domain: causeDomain,
         title: `${f.name}, ${ms.label}, ${state.year}, by cause`,
       })];
       if (ms.ages.length > 1) {
         svgs.push(barChart($(".ages", fig), {
-          rows: byAge, slot, unit, total: g, domain: ageDomain,
+          rows: byAge, color: "var(--accent)", unit, total: g, domain: ageDomain,
           title: `${f.name}, ${ms.label}, ${state.year}, by age`,
         }));
       }
@@ -309,7 +322,7 @@ async function gap(main) {
       const table = `<table><thead><tr><th>Cause</th>${head}<th class="num">Total</th></tr></thead><tbody>${
         byCause.map((r) => {
           const cells = ms.ages.length > 1 ? m.c.map((age) => `<td class="num">${num(r.ks.reduce((t, k) => t + (age[k][yi] ?? 0), 0))}</td>`).join("") : "";
-          return `<tr><th>${esc(r.name)}</th>${cells}<td class="num">${num(r.value)}</td></tr>`;
+          return `<tr${r.heading ? ' class="dx-table-group"' : ""}><th>${esc(r.name)}</th>${cells}<td class="num">${num(r.value)}</td></tr>`;
         }).join("")}</tbody></table>`;
       // The download always has the detailed causes, with each one's broad group beside it.
       const groupOf = (cause) => DX.broad.find((b) => b.causes.includes(cause))?.name ?? "";

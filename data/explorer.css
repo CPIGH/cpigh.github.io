@@ -77,3 +77,19 @@
 .dx-tip-row { display: flex; align-items: center; gap: 0.45rem; }
 .dx-tip-row b { margin-left: auto; padding-left: 0.8rem; font-variant-numeric: tabular-nums; }
 .dx-tip-unit { color: var(--muted); font-size: 0.78rem; margin-top: 0.2rem; }
+
+/* Broad cause groups in the decomposition: one colour each, the same in both views, checked
+   as a set for colour-vision separation on both surfaces (dataviz validator, 2026-12-04).
+   "All other causes" is a neutral grey, as a residual. Every bar is labelled, which is the
+   relief the light green's 2.8:1 contrast needs. The light values are restated under
+   .figure-export-light, because a downloaded figure is always light. */
+:root {
+  --cause-1: #2a78d6; --cause-2: #eb6834; --cause-3: #1baf7a; --cause-4: #6a4ce2; --cause-other: #9ba1a6;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --cause-1: #3987e5; --cause-2: #d95926; --cause-3: #199e70; --cause-4: #9887ef; --cause-other: #7d8388; }
+}
+.figure-export-light { --cause-1: #2a78d6; --cause-2: #eb6834; --cause-3: #1baf7a; --cause-4: #6a4ce2; --cause-other: #9ba1a6; }
+.dx-svg .dx-group { font-weight: 600; font-size: 12.5px; }
+.dx-svg .dx-group-total { font-weight: 400; font-variant-numeric: tabular-nums; }
+.dx-table .dx-table-group th, .dx-table .dx-table-group td { font-weight: 600; border-top: 1px solid var(--fg); }

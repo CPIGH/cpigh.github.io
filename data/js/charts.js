@@ -157,32 +157,44 @@ export function lineChart(host, o) {
 }
 
 /**
- * Horizontal bars from a zero line, one per row, in one colour.
+ * Horizontal bars from a zero line, one per row, with optional heading rows between them.
  * @param {Element} host
- * @param {{rows:{name:string,value:number}[], slot:number, unit:string, total:number,
- *          title:string, domain?:[number,number]}} o  rows in the order to draw them;
+ * @param {{rows:{name:string,value:number,color?:string,heading?:boolean}[], color:string,
+ *          unit:string, total:number, title:string, domain?:[number,number]}} o  rows in the
+ *          order to draw them. A row's `color` (a CSS colour or var()) overrides the chart's
+ *          `color`. A `heading` row draws its name and value as a group title, with no bar.
  *          `total` is what the bars add up to (the gap), used for each bar's share in the
  *          tooltip; `domain` sets the scale, so charts stacked for comparison share one.
  */
 export function barChart(host, o) {
   const W = Math.max(340, Math.min(host.clientWidth || 640, 760));
-  const ROW = 24, BAR = 16, R = 4;
-  const nameW = Math.max(...o.rows.map((r) => textWidth(r.name))) + 14;
-  const vals = o.rows.map((r) => r.value);
+  const ROW = 24, HEAD = 26, BAR = 16, R = 4;
+  const bars = o.rows.filter((r) => !r.heading);
+  const nameW = Math.max(...bars.map((r) => textWidth(r.name))) + 14;
+  const vals = bars.map((r) => r.value);
   const vmin = Math.min(0, ...vals, ...(o.domain ?? [])), vmax = Math.max(0, ...vals, ...(o.domain ?? []));
   // Room for the value labels beyond each bar end.
   const padL = vmin < 0 ? 52 : 4, padR = 52;
   const x0 = nameW + padL, x1 = W - padR;
   const span = vmax - vmin || 1;
   const x = (v) => x0 + ((v - vmin) / span) * (x1 - x0);
-  const H = o.rows.length * ROW + 10;
 
-  let g = "";
+  let g = "", yc = 5, zeroTop = null;
   o.rows.forEach((r, i) => {
-    const cy = 5 + i * ROW + ROW / 2, top = cy - BAR / 2;
+    if (r.heading) {
+      // A group title: a swatch in the group's colour, the name, and the group's total.
+      yc += i ? 8 : 0;
+      const cy = yc + HEAD / 2 + 3;
+      g += `<rect class="dx-swatch" x="0" y="${cy - 9}" width="10" height="10" rx="2" style="fill:${r.color}"/>`;
+      g += `<text class="dx-group" x="16" y="${cy}">${esc(r.name)}<tspan class="dx-group-total" dx="8">${num(r.value)}</tspan></text>`;
+      yc += HEAD;
+      return;
+    }
+    const cy = yc + ROW / 2, top = cy - BAR / 2;
+    zeroTop ??= yc;
     const a = x(0), b = x(r.value), w = Math.abs(b - a);
     g += `<g class="dx-bar" data-i="${i}">`;
-    g += `<rect class="dx-bar-hit" x="0" y="${cy - ROW / 2}" width="${W}" height="${ROW}"/>`;
+    g += `<rect class="dx-bar-hit" x="0" y="${yc}" width="${W}" height="${ROW}"/>`;
     g += `<text class="dx-label" x="${nameW - 10}" y="${cy + 4}" text-anchor="end">${esc(r.name)}</text>`;
     if (w >= 0.5) {
       // Rounded at the data end, square at the zero line.
@@ -190,13 +202,15 @@ export function barChart(host, o) {
       const d = r.value >= 0
         ? `M${a},${top}h${w - rr}a${rr},${rr} 0 0 1 ${rr},${rr}v${BAR - 2 * rr}a${rr},${rr} 0 0 1 ${-rr},${rr}h${-(w - rr)}z`
         : `M${a},${top}h${-(w - rr)}a${rr},${rr} 0 0 0 ${-rr},${rr}v${BAR - 2 * rr}a${rr},${rr} 0 0 0 ${rr},${rr}h${w - rr}z`;
-      g += `<path class="dx-barfill" d="${d}" style="fill:var(--series-${o.slot})"/>`;
+      g += `<path class="dx-barfill" d="${d}" style="fill:${r.color ?? o.color}"/>`;
     }
     const lx = r.value >= 0 ? b + 6 : b - 6;
     g += `<text class="dx-value" x="${lx}" y="${cy + 4}" text-anchor="${r.value >= 0 ? "start" : "end"}">${num(r.value)}</text>`;
     g += `</g>`;
+    yc += ROW;
   });
-  g += `<line class="dx-zero" x1="${x(0)}" x2="${x(0)}" y1="2" y2="${H - 2}"/>`;
+  const H = yc + 5;
+  g += `<line class="dx-zero" x1="${x(0)}" x2="${x(0)}" y1="${(zeroTop ?? 5) - 3}" y2="${H - 2}"/>`;
 
   host.innerHTML = `<svg class="dx-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img"
                          aria-label="${esc(o.title)}">${g}</svg>`;
