@@ -7,6 +7,8 @@
   <meta name="description" content="Child and adolescent mortality by country and region over time, and what explains each country's gap to the North Atlantic, cause by cause." />
   <meta property="og:title" content="Data Explorer — Child Health 2050" />
   <meta property="og:description" content="Child and adolescent mortality by country and region over time, and what explains each country's gap to the North Atlantic, cause by cause." />
+  <!-- Keep until the site launches; delete this line to let search engines index it. -->
+  <meta name="robots" content="noindex" />
   <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="../assets/css/site.css" />
   <link rel="stylesheet" href="explorer.css" />
@@ -24,8 +26,8 @@
     <p class="tagline">Child health by country and region, as the sources published it.</p>
 
     <div class="dx-tabs" role="tablist" aria-label="View">
-      <button type="button" role="tab" data-view="trends">Trends over time</button>
       <button type="button" role="tab" data-view="gap">Causes of the gap to the North Atlantic</button>
+      <button type="button" role="tab" data-view="trends">Trends over time</button>
     </div>
 
     <section class="picker-block">
@@ -36,14 +38,14 @@
 
     <div class="dx-layout">
       <aside class="dx-side" aria-label="What to show">
-        <div id="side-trends">
+        <div id="side-trends" hidden>
           <fieldset><legend>Sex</legend>
             <label class="opt"><input type="radio" name="sex" value="3"> Both</label>
             <label class="opt"><input type="radio" name="sex" value="1"> Male</label>
             <label class="opt"><input type="radio" name="sex" value="2"> Female</label>
           </fieldset>
         </div>
-        <div id="side-gap" hidden></div>
+        <div id="side-gap"></div>
       </aside>
       <section class="dx-main" id="main" aria-live="polite">
         <p class="dx-empty">Loading…</p>

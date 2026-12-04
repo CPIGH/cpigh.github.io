@@ -31,8 +31,10 @@ const lastYear = DX.meta.years.at(-1);
 
 const q = new URLSearchParams(location.search);
 const state = {
-  view: q.get("view") === "gap" ? "gap" : "trends",
-  locs: (q.get("loc") ?? "NGA,WORLD").split(",").filter((c) => LOCS[c]).slice(0, MAX),
+  // The decomposition opens by default; Trends is the other tab.
+  view: q.get("view") === "trends" ? "trends" : "gap",
+  locs: (q.get("loc") ?? "NGA,IND").split(",").filter((c) => LOCS[c]).slice(0, MAX),
+  causes: q.get("causes") === "all" ? "all" : "broad",
   ind: IX.indicators[q.get("ind")] ? q.get("ind") : "u5mr",
   sex: [1, 2, 3].includes(+q.get("sex")) ? +q.get("sex") : 3,
   measure: DX.measures.some((m) => m.id === q.get("m")) ? q.get("m") : "u20",
@@ -41,7 +43,11 @@ const state = {
 function syncUrl() {
   const u = new URLSearchParams({ view: state.view, loc: state.locs.join(",") });
   if (state.view === "trends") { u.set("ind", state.ind); if (state.sex !== 3) u.set("sex", state.sex); }
-  else { u.set("m", state.measure); if (state.year !== lastYear) u.set("year", state.year); }
+  else {
+    u.set("m", state.measure);
+    if (state.year !== lastYear) u.set("year", state.year);
+    if (state.causes === "all") u.set("causes", "all");
+  }
   history.replaceState(null, "", `?${u}`);
 }
 
@@ -78,7 +84,11 @@ $("#side-trends").insertAdjacentHTML("afterbegin", IX.groups.map((g) =>
     `<label class="opt"><input type="radio" name="ind" value="${id}"> ${esc(IX.indicators[id].label)}</label>`).join("")}
    </fieldset>`).join(""));
 $("#side-gap").insertAdjacentHTML("afterbegin",
-  `<fieldset><legend>Measure</legend>${DX.measures.map((m) =>
+  `<fieldset><legend>Causes of death</legend>
+     <label class="opt"><input type="radio" name="causes" value="broad"> ${DX.broad.length} broad groups</label>
+     <label class="opt"><input type="radio" name="causes" value="all"> All ${DX.causes.length} groups</label>
+   </fieldset>
+   <fieldset><legend>Measure</legend>${DX.measures.map((m) =>
     `<label class="opt"><input type="radio" name="measure" value="${m.id}"> ${esc(m.label)}</label>`).join("")}
    </fieldset>
    <fieldset><legend>Year</legend>
@@ -91,6 +101,7 @@ document.addEventListener("change", (e) => {
   if (t.name === "ind") state.ind = t.value;
   else if (t.name === "sex") state.sex = +t.value;
   else if (t.name === "measure") state.measure = t.value;
+  else if (t.name === "causes") state.causes = t.value;
   else return;
   render();
 });
@@ -112,6 +123,7 @@ function paintControls() {
     r.checked = +r.value === state.sex;
   }
   for (const r of document.querySelectorAll("input[name=measure]")) r.checked = r.value === state.measure;
+  for (const r of document.querySelectorAll("input[name=causes]")) r.checked = r.value === state.causes;
   $("#year").value = state.year;
   $("#year-out").textContent = state.year;
 }
@@ -249,10 +261,18 @@ async function gap(main) {
        ${esc(DX.meta.method)}. A positive part means the country's death rate from that cause, at those ages,
        is higher than the North Atlantic's; a negative part means it is lower. ${esc(DX.meta.note)}</p>
        <p>Deaths by cause and age are from ${esc(DX.meta.source)}. Neonatal mortality is deaths in the first 28 days
-       per birth. Both sexes together. The rates and life expectancy here are computed from WHO's estimates and can
+       per birth. Both sexes together. The ${DX.broad.length} broad groups combine the ${DX.causes.length} detailed ones:
+       ${DX.broad.map((b) => `${esc(b.name.toLowerCase())} (${b.causes.length > 1 ? b.causes.map((c) => esc(c.toLowerCase())).join(", ") : "on its own"})`).join("; ")}.
+       "All other causes" is mostly noncommunicable diseases, with nutritional deficiencies and the infections not
+       listed. The rates and life expectancy here are computed from WHO's estimates and can
        differ from the UN's under Trends over time, sometimes by several years of life expectancy: the two
        organisations estimate deaths separately.</p></details>`;
 
+    // The rows: the broad groups or all detailed causes, each with the causes' positions in
+    // the files' component arrays.
+    const groups = state.causes === "all"
+      ? DX.causes.map((name, k) => ({ name, ks: [k] }))
+      : DX.broad.map((b) => ({ name: b.name, ks: b.causes.map((c) => DX.causes.indexOf(c)) }));
     // Bars by cause and by age, for every country first, so countries shown together share
     // one scale and a longer bar always means a bigger part.
     const parts = files.map((f) => {
@@ -260,8 +280,9 @@ async function gap(main) {
       return {
         f, m,
         g: isE0 ? m.base[yi] - m.country[yi] : m.country[yi] - m.base[yi],
-        byCause: DX.causes.map((cause, k) => ({
-          name: cause, value: m.c.reduce((s, age) => s + (age[k][yi] ?? 0), 0),
+        byCause: groups.map((grp) => ({
+          name: grp.name, ks: grp.ks,
+          value: m.c.reduce((s, age) => s + grp.ks.reduce((t, k) => t + (age[k][yi] ?? 0), 0), 0),
         })).sort((a, b) => b.value - a.value),
         byAge: ms.ages.map((a, j) => ({ name: a, value: m.c[j].reduce((s, v) => s + (v[yi] ?? 0), 0) })),
       };
@@ -287,13 +308,14 @@ async function gap(main) {
       const head = ms.ages.length > 1 ? ms.ages.map((a) => `<th class="num">${esc(a)}</th>`).join("") : "";
       const table = `<table><thead><tr><th>Cause</th>${head}<th class="num">Total</th></tr></thead><tbody>${
         byCause.map((r) => {
-          const k = DX.causes.indexOf(r.name);
-          const cells = ms.ages.length > 1 ? m.c.map((age) => `<td class="num">${num(age[k][yi])}</td>`).join("") : "";
+          const cells = ms.ages.length > 1 ? m.c.map((age) => `<td class="num">${num(r.ks.reduce((t, k) => t + (age[k][yi] ?? 0), 0))}</td>`).join("") : "";
           return `<tr><th>${esc(r.name)}</th>${cells}<td class="num">${num(r.value)}</td></tr>`;
         }).join("")}</tbody></table>`;
-      const csv = [["iso3", "country", "measure", "unit", "year", "age", "cause", "contribution"]];
+      // The download always has the detailed causes, with each one's broad group beside it.
+      const groupOf = (cause) => DX.broad.find((b) => b.causes.includes(cause))?.name ?? "";
+      const csv = [["iso3", "country", "measure", "unit", "year", "age", "broad_group", "cause", "contribution"]];
       ms.ages.forEach((a, j) => DX.causes.forEach((cause, k) =>
-        csv.push([f.iso3, f.name, ms.label, unit, state.year, a, cause, m.c[j][k][yi]])));
+        csv.push([f.iso3, f.name, ms.label, unit, state.year, a, groupOf(cause), cause, m.c[j][k][yi]])));
       extras(fig, svgs, table, csv, `gap_${ms.id}_${f.iso3}_${state.year}`);
     });
   };
