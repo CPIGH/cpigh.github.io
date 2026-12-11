@@ -106,7 +106,7 @@ export function briefingPdf(v) {
     const age = metric.causes === "u5" ? "deaths under age 5" : "deaths in the first 28 days";
     heading(`What are children dying from? (${v.codYear})`);
     if (v.causes) {
-      para(`Shares of ${age} in ${c.name}, both sexes (${Math.round(v.causes.deaths).toLocaleString("en")} deaths), from WHO's Global Health Estimates 2023. The groups do not overlap and add up to 100%. Undernutrition is a risk factor running across these causes, not a cause of its own.`);
+      para(`Shares of ${age} in ${c.name}, both sexes (${num(v.causes.deaths)} deaths), from WHO's Global Health Estimates 2023. The groups do not overlap and add up to 100%. Undernutrition is a risk factor running across these causes, not a cause of its own.`);
       const top = Math.max(...v.causes.rows.map((r) => r.value));
       for (const r of v.causes.rows) {
         need(16);
@@ -137,14 +137,14 @@ export function briefingPdf(v) {
     for (const p of v.peers) {
       need(14);
       pdf.text(M, y, p.name, { size: 9.5, bold: true });
-      pdf.text(M + 170, y, `${p.score}/100`, { size: 9.5 });
+      pdf.text(M + 170, y, `${num(p.score)}/100`, { size: 9.5 });
       if (p.closest.length) pdf.text(M + 230, y, `closest on ${p.closest.join(" and ")}`, { size: 8.5, color: MUTED });
       y += 14;
     }
   } else {
     para("No comparison countries selected.");
   }
-  if (v.ranked.length) para(`Closest matches for this indicator: ${v.ranked.slice(0, 5).map((p) => `${p.name} ${p.score}`).join(", ")}.`, { size: 8.5, color: MUTED });
+  if (v.ranked.length) para(`Closest matches for this indicator: ${v.ranked.slice(0, 5).map((p) => `${p.name} ${num(p.score)}`).join(", ")}.`, { size: 8.5, color: MUTED });
   para(`Countries are ranked by how close their profile was in 2000 on: ${v.match.map((m) => `${m.label} (${m.w}%)`).join(", ")}. Each difference is scaled by its range across countries, weighted and summed; the score is 100 x (1 - distance). It is a simple screen on a few published characteristics, not a validated measure of comparability.`, { size: 8.5, color: MUTED });
 
   // ---- Policy evidence (a placeholder, as on the page)

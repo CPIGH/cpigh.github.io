@@ -148,7 +148,7 @@ function rankPeers(c, file) {
       parts.push({ label: matchLabel(m, state.indicator), diff });
     }
     return { id: p.id, name: byId(p.id).name, w,
-             score: Math.round(100 * (1 - d / w)),
+             score: 100 * (1 - d / w),
              closest: parts.sort((x, y) => x.diff - y.diff).slice(0, 2).map((x) => x.label) };
   }).filter((p) => p.w >= MIN_WEIGHT)
     .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
@@ -181,7 +181,7 @@ function changeSummary(values, years, id) {
   const better = META[id].direction === "higher" ? delta > 0 : delta < 0;
   return {
     arrow: delta < 0 ? "↓" : delta > 0 ? "↑" : "→", word: delta < 0 ? "Down" : delta > 0 ? "Up" : "Flat", improvement: better,
-    value: isMortality(id) ? `${Math.round((Math.abs(delta) / values[i0]) * 100)}%` : `${num(Math.abs(delta))} pp`,
+    value: isMortality(id) ? `${num((Math.abs(delta) / values[i0]) * 100)}%` : `${num(Math.abs(delta))} pp`,
     foot: `${isMortality(id) ? "relative change" : "percentage-point change"}, ${years[i0]}–${years[i1]}`,
   };
 }
@@ -194,7 +194,7 @@ function causeRows(c) {
   const named = rows.filter((r) => r.name !== "All other causes").sort((a, b) => b.value - a.value);
   const top = named.slice(0, 7).filter((r) => r.value >= 1);
   const rest = rows.filter((r) => !top.includes(r)).reduce((s, r) => s + r.value, 0);
-  return { rows: [...top, { name: "All other causes", value: Math.round(rest * 10) / 10 }], deaths: d.deaths };
+  return { rows: [...top, { name: "All other causes", value: rest }], deaths: d.deaths };
 }
 
 // ---- Rendering ---------------------------------------------------------------------------
@@ -206,7 +206,7 @@ function emptyView() {
   return `<div class="start-view"><div class="start-intro"><span class="round-icon" aria-hidden="true">⌖</span><div>
     <h3>Where would you like to explore?</h3><p>Choose any country above, or start with one of the six where the most children under 5 died in ${COD.meta.year}.</p></div></div>
     <div class="country-grid">${top.map(([id, d]) => `<button class="country-card" data-country="${id}"><span class="country-code">${id}</span><span><strong>${esc(byId(id).name)}</strong>
-      <small>${Math.round(d.u5.deaths / 1000).toLocaleString()} thousand deaths under 5 in ${COD.meta.year}</small></span><span class="arrow" aria-hidden="true">↗</span></button>`).join("")}</div>
+      <small>${num(d.u5.deaths / 1000)} thousand deaths under 5 in ${COD.meta.year}</small></span><span class="arrow" aria-hidden="true">↗</span></button>`).join("")}</div>
     <p class="coverage-note">${COUNTRIES.length} countries. Mortality from UN IGME; causes of death from WHO's Global Health Estimates.</p></div>`;
 }
 
@@ -225,7 +225,7 @@ function peerPanel(c, ranked) {
     <fieldset style="border:0;padding:0;margin:0"><legend class="sr-only">Select up to two comparison countries</legend>
       <div class="peer-options">${shown.map((p) => `<label class="peer-option" title="${p.closest.length ? `Closest on ${esc(p.closest.join(" and "))}` : "Added by you"}">
         <input type="checkbox" name="peer" value="${p.id}" ${state.peers.includes(p.id) ? "checked" : full ? "disabled" : ""}>
-        <span>${esc(p.name)}<small>${p.score == null ? "added" : `${p.score}/100`}</small></span></label>`).join("")}</div></fieldset>
+        <span>${esc(p.name)}<small>${p.score == null ? "added" : `${num(p.score)}/100`}</small></span></label>`).join("")}</div></fieldset>
     <div class="peer-meta"><span>${state.peers.length}/${MAX_PEERS} selected · ${full ? "Remove a country to choose another." : "Select up to two countries."}
         <label class="peer-add">Add another <select id="peer-add" ${full ? "disabled" : ""}><option value="">Choose a country…</option>${others.map((k) => `<option value="${k.id}">${esc(k.name)}</option>`).join("")}</select></label></span>
       <button class="text-button" data-action="reset-peers">Use closest matches ↺</button></div></div>`;
@@ -285,7 +285,7 @@ function causes(c) {
       <p>${COD.meta.year} · share of ${ageText}</p></div></div>
     <div class="cause-list">${cr.rows.map((r) => `<div class="cause-row"><span>${esc(r.name)}</span><strong>${num(r.value)}%</strong>
       <div class="cause-track" aria-hidden="true"><div class="cause-fill" style="width:${Math.min(100, r.value)}%"></div></div></div>`).join("")}</div>
-    <div class="cause-foot"><p>${Math.round(cr.deaths).toLocaleString()} ${ageText} in ${esc(c.name)}, ${COD.meta.year}, by cause group. The groups do not overlap and add up to 100%; the smaller ones are folded into "All other causes".</p>
+    <div class="cause-foot"><p>${num(cr.deaths)} ${ageText} in ${esc(c.name)}, ${COD.meta.year}, by cause group. The groups do not overlap and add up to 100%; the smaller ones are folded into "All other causes".</p>
       <p>Source: WHO Global Health Estimates 2023. <a href="data/?view=gap&m=${META[state.indicator].causes === "u5" ? "u20" : "neo"}&loc=${[c.id, ...state.peers].slice(0, 3).join(",")}">Which causes explain the gap to the North Atlantic? ↗</a></p></div></article>`;
 }
 
@@ -391,7 +391,7 @@ function methodContent() {
       ${MATCH.map((m) => `<tr><td>${esc(matchLabel(m, id).replace(/^./, (s) => s.toUpperCase()))}</td><td>${esc(m.key === "base" ? META[id].source : `${f[m.key].source}${m.key === "region" ? " (Global Health 2050 regions)" : ""}`)}</td><td>${m.w}%</td></tr>`).join("")}
     </tbody></table>
     <h3>How the score is computed</h3>
-    <p>Each difference between two countries is divided by the range of that dimension across all countries (GDP per capita on a log scale); a different region counts as the full range. The weighted differences are added, and the score is 100 × (1 − distance), rounded. Where a country lacks a value, the remaining dimensions are reweighted, and a pair is scored only if it shares at least ${MIN_WEIGHT}% of the weight. For a survey indicator, the survey nearest ${PROF.meta.year} (within five years) stands in for its value then. Ties are ordered by name.</p>
+    <p>Each difference between two countries is divided by the range of that dimension across all countries (GDP per capita on a log scale); a different region counts as the full range. The weighted differences are added, and the score is 100 × (1 − distance), shown to two significant figures. Where a country lacks a value, the remaining dimensions are reweighted, and a pair is scored only if it shares at least ${MIN_WEIGHT}% of the weight. For a survey indicator, the survey nearest ${PROF.meta.year} (within five years) stands in for its value then. Ties are ordered by name.</p>
     <p class="evidence-warning">The weights are a first choice, not an empirically validated specification. Scores describe how close two countries' starting points were on these few dimensions, not whether policies would transfer between them.</p>`;
 }
 function about() {

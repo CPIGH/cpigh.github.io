@@ -18,7 +18,7 @@
 // named countries inside either distribution, which is how a reader finds their own
 // country among two hundred without the figure becoming about one of them.
 
-import { registerExportable, niceTicks, rowName } from "./prospect-chart.js";
+import { registerExportable, niceTicks, rowName, isPast } from "./prospect-chart.js";
 import { num } from "../../assets/js/format.js";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -122,9 +122,14 @@ function collect(cfg, key) {
 
   const required = requiredRate(meta, sex, S.meta.bands, S.meta.targetYear);
   const points = [];
+  // Countries already better than the end point have no gap, so no rate and no place in
+  // the distribution. Kept by name so the note can say who they are (ADR-052).
+  const past = [];
   for (const [code, rec] of Object.entries(S.data)) {
     if (L.locations[code]?.type !== "country") continue;
-    const t = rec?.[key]?.[sex]?.t?.[w];
+    const r = rec?.[key]?.[sex];
+    if (r && isPast(meta, r.v, r.g ?? meta.goalpost?.[sex])) { past.push(code); continue; }
+    const t = r?.t?.[w];
     if (!t) continue;
     const rate = t[iProj];
     const pct = t[iPct];
@@ -136,7 +141,7 @@ function collect(cfg, key) {
   // closes half the gap — but pctClosed is what colours every other figure on the site,
   // so taking it from there is what stops this figure disagreeing with those.
   const onTrack = points.filter((p) => p.pct >= S.meta.bands[1]).length;
-  return { key, meta, required, points, onTrack };
+  return { key, meta, required, points, onTrack, past };
 }
 
 const PANEL_W = 330, PANEL_H = 196, GAP_X = 26, GAP_Y = 40;
@@ -211,9 +216,12 @@ function drawPanel(g, d, cfg) {
   const f = (v) => improvement(d.meta, v);
   // A level axis is the plain value, so it has to say which way is good; the improvement
   // axis already means "right is good" on every panel.
+  // A proportional rate is the rate at which the gap to the end point closes. Since
+  // ADR-052 that end point is a record rather than 0, so it is no longer the rate at which
+  // the value itself falls, and the axis says which it is.
   const unit = level
     ? `${d.meta.unit}, ${d.meta.direction === "higher" ? "higher" : "lower"} is better`
-    : asPct ? "improvement, % per year" : `improvement, ${d.meta.unit} per year`;
+    : asPct ? "improvement in the gap, % per year" : `improvement, ${d.meta.unit} per year`;
 
   const vals = d.points.map((p) => p.value);
   const req = d.required == null ? null : f(d.required);
@@ -290,7 +298,9 @@ function drawPanel(g, d, cfg) {
   // A tick label sits exactly ON the threshold, because that is the number the whole
   // panel is read against and it is the one value a reader should not have to interpolate.
   // Any regular tick that would collide with it is dropped rather than overprinted.
-  let ticks = niceTicks(lo, hi, 6);
+  // A levels panel is in the indicator's own units, so height's ticks keep whole cm.
+  const unitMeta = level ? d.meta : null;
+  let ticks = niceTicks(lo, hi, 6, unitMeta);
   if (req != null) {
     ticks = [...ticks.filter((t) => Math.abs(x(t) - x(req)) > 24), req].sort((a, b) => a - b);
   }
@@ -303,7 +313,7 @@ function drawPanel(g, d, cfg) {
     g.appendChild(el("text", {
       class: onReq ? "axis-label dist-req-label" : "axis-label",
       x: x(t), y: PAD.t + plotH + 15, "text-anchor": "middle",
-    }, num(t)));
+    }, num(t, unitMeta)));
   }
 
   if (req == null) {
@@ -317,10 +327,10 @@ function drawPanel(g, d, cfg) {
     return { clipped };
   }
 
-  // The threshold, and the two counts. Which side is which is READ FROM THE OUTCOME, not
-  // assumed: for the four that aim at zero a faster fall is further left, but height aims
-  // at a gain, so its on-track countries are the ones to the RIGHT. Hardcoding "on track
-  // on the left" would have labelled the height panel backwards.
+  // The threshold, and the two counts. On-track countries are on the right in every panel,
+  // because the axis is improvement: a faster fall in a gap and a faster rise in height
+  // both read as positive. It used to be read off the outcome's direction, when the axis
+  // was raw change and height's on-track side was the other one.
   const rx = x(req);
   g.appendChild(el("line", {
     class: "dist-threshold", x1: rx, x2: rx, y1: PAD.t - 4, y2: PAD.t + plotH,
@@ -473,17 +483,18 @@ export function distributionTable(drawn, cfg) {
     return s.length % 2 ? s[Math.floor(m)] : (s[m - 1] + s[m]) / 2;
   };
   const rows = drawn.map((x) => {
-    const f = (v) => (v == null ? "–" : num(level ? v : improvement(x.meta, v)));
+    const f = (v) => (v == null ? "–" : num(level ? v : improvement(x.meta, v),
+      level ? x.meta : null));
     const vals = x.points.map((p) => p.value);
     const own = hl.map((c) => {
       const p = x.points.find((q) => q.code === c);
-      return `<td>${p ? num(p.value) : "–"}</td>`;
+      return `<td>${p ? num(p.value, level ? x.meta : null) : "–"}</td>`;
     }).join("");
     const pct = !level && x.meta.trendRule !== "linear" ? "%" : "";
     return `<tr><th scope="row">${x.meta.label}</th><td>${x.points.length}</td>`
       + (level
-        ? `<td>${num(median(vals))}</td><td>${num(Math.min(...vals))}</td>`
-          + `<td>${num(Math.max(...vals))}</td>`
+        ? `<td>${num(median(vals), x.meta)}</td><td>${num(Math.min(...vals), x.meta)}</td>`
+          + `<td>${num(Math.max(...vals), x.meta)}</td>`
         : `<td>${f(x.required)}${pct}</td><td>${x.onTrack}</td>`
           + `<td>${x.points.length - x.onTrack}</td>`)
       + own + "</tr>";

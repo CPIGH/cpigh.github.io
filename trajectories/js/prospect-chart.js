@@ -15,9 +15,11 @@
 //
 // Geometry. Every row runs from a starting value (left) to the goalpost (right). A
 // value's position on that line IS the fraction of the gap closed, in both
-// directions — mortality and the low-maths share fall toward zero, height rises toward
-// a goalpost built from its own level, and the arithmetic is identical. So one number
-// places the marker, the bands and the colour. See data-processing/README.md.
+// directions — mortality and the low-maths share fall toward the best value on record
+// (ADR-052), height rises toward a goalpost built from its own level, and the arithmetic
+// is identical. So one number places the marker, the bands and the colour. See
+// data-processing/README.md. A record can already be beaten, by a country too small to
+// set it: such a track is `past`, has no arrow, and its dot sits in the run-out.
 //
 // Colour. Where the background BANDS can be drawn — a per-row scale, so "a quarter of
 // the gap" is the same place on every line — they carry status, and the arrows are free
@@ -43,7 +45,7 @@
 //   2. The axis block height is measured from its contents (rule, ticks, tick labels,
 //      title), not chosen. Trimming it clips the title.
 
-import { num, fullName } from "../../assets/js/format.js";
+import { num, fullName, printsExactly } from "../../assets/js/format.js";
 import { optionsPanel } from "../../assets/js/figure-options.js";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -56,9 +58,9 @@ const CHART_CFG = new WeakMap();
 
 // Fixed status palette — never themed, never reused for a series.
 const STATUS = {
-  good:     { fill: "#0ca30c", label: "On track",  hint: "closes over half the distance" },
-  warning:  { fill: "#fab219", label: "Partial",   hint: "closes a quarter to a half" },
-  critical: { fill: "#d03b3b", label: "Off track", hint: "closes under a quarter" },
+  good:     { fill: "#0ca30c", label: "On track",  hint: "closes over half the gap" },
+  warning:  { fill: "#fab219", label: "Partial",   hint: "closes a quarter to half the gap" },
+  critical: { fill: "#d03b3b", label: "Off track", hint: "closes under a quarter of the gap" },
 };
 
 // Series identity. Ink first, so one line stays black and colour only ever appears when
@@ -118,6 +120,13 @@ function el(tag, attrs = {}, text) {
   return n;
 }
 
+// Is this value already past the end point it is aiming at? Exported because the page's
+// notes and the ranking table have to say so with the same test the chart draws by.
+export function isPast(meta, value, goalpost) {
+  if (value == null || goalpost == null) return false;
+  return meta.direction === "lower" ? value < goalpost : value > goalpost;
+}
+
 function statusOf(pct, bands) {
   if (pct == null || !Number.isFinite(pct)) return null;
   if (pct >= bands[1]) return "good";
@@ -130,15 +139,10 @@ function statusOf(pct, bands) {
 // unreadable — "39, 29, 20, 9.8, 0" is a scale nobody can hold in their head.
 //
 // A step is refused when a tick it lands on would PRINT as a different number. `num` shows
-// whole numbers from 10 up, so a 2.5 step across 159-170 cm put a tick at 162.5 and labelled
-// it "163". The next coarser step is taken instead.
-const printsExactly = (v) => {
-  const a = Math.abs(v);
-  const d = a >= 10 ? 0 : a >= 1 ? 1 : 2;
-  return Math.abs(v - Number(v.toFixed(d))) < 1e-9;
-};
-
-export function niceTicks(lo, hi, target = 5) {
+// two significant figures, so a 5 step across 100-130 per 1,000 would put a tick at 105 and
+// label it "110"; the next coarser step is taken instead. `meta` is the indicator's, so
+// height's axis, which keeps whole centimetres, may still tick at 165.
+export function niceTicks(lo, hi, target = 5, meta) {
   const [a, b] = lo < hi ? [lo, hi] : [hi, lo];
   if (!(b > a)) return [a];
   const mag = 10 ** Math.floor(Math.log10((b - a) / target));
@@ -150,9 +154,28 @@ export function niceTicks(lo, hi, target = 5) {
     for (let v = Math.ceil(a / step) * step; v <= b + step * 1e-9; v += step) {
       out.push(Math.round(v / step) * step);
     }
-    if (out.every(printsExactly)) return out;
+    if (out.every((v) => printsExactly(v, meta))) return out;
   }
   return out;
+}
+
+// A shared value axis ends at the end point, so that is the one number on it a reader
+// should never have to interpolate: it gets a tick of its own, in bold, and any round tick
+// that would collide with it is dropped — the rule the distribution figures follow for
+// their threshold. Asked for on 2026-12-11, when the end point stopped being 0 (ADR-052).
+// Only where the end point is one number for the outcome; height's differs per location.
+function endTicked(ticks, refTrack, R0, plotW) {
+  const gps = Object.values(refTrack.row.meta.goalpost ?? {});
+  if (!gps.some((g) => Math.abs(g - R0) < 1e-9)) return ticks;
+  return [...ticks.filter(([q]) => q == null || Math.abs(1 - q) * plotW > 30),
+    [1, num(R0, refTrack.row.meta), true]];
+}
+
+// The track an axis is drawn off. Not one past its end point, whose own scale runs the
+// other way on a per-row axis.
+function refTrackOf(rows) {
+  const all = rows.flatMap((r) => r.tracks);
+  return all.find((t) => !t.past) ?? all[0];
 }
 
 // An arrowhead whose TIP sits exactly on the value, opening back toward the dot, so
@@ -290,17 +313,23 @@ function buildRows(cfg) {
         // window stay quiet behind it, and joined for the places that want one string.
         const keySex = sexes.length > 1 ? SEX_KEY[sx] : "";
         const keyWindow = trends.length > 1 ? shortWindow(w) : "";
+        // `g` is a per-location goalpost and wins where it exists. Height has one: its
+        // goal is an absolute gain, so the goalpost is this location's own latest height
+        // plus the largest 25-year gain on record, and there is no single number for the
+        // outcome to fall back to. `goalpostHolder` names the country and window; do not
+        // hardcode them here.
+        const goalpost = rec.g ?? meta.goalpost?.[sx];
         row.tracks.push({
           row,
           sex: sx, window: w,
           keySex, keyWindow, key: [keySex, keyWindow].filter(Boolean).join(" "),
           latest: rec.v, latestYear: rec.y,
-          // `g` is a per-location goalpost and wins where it exists. Height has one:
-          // its goal is an absolute gain, so the goalpost is this location's own latest
-          // height plus the largest 25-year gain on record, and there is no single number
-          // for the outcome to fall back to. `goalpostHolder` names the country and
-          // window; do not hardcode them here.
-          goalpost: rec.g ?? meta.goalpost?.[sx], best: meta.best?.[sx],
+          goalpost, best: meta.best?.[sx],
+          // Already better than the end point. Only a record goalpost allows it (ADR-052):
+          // a country too small to set the record, or a record holder whose carried 2025
+          // value has passed its own published best. There is no gap left, so no trend
+          // and no arrow; the dot is drawn in the run-out past the end of the line.
+          past: isPast(meta, rec.v, goalpost),
           projections: t
             ? [{ window: w, from: t[0], to: t[1], rate: t[2], proj: t[3], pct: t[4] }]
             : [],
@@ -341,7 +370,17 @@ function makeScale(cfg, rows) {
   let sharedRight = null;
   let sharedBest = null;
   if (shared) {
-    const vals = rows.flatMap((r) => r.tracks.map((t) => t.latest)).filter((v) => v != null);
+    // A track already past its end point sits in the run-out beyond the scale, so it has
+    // no say in where the scale starts. Were every track on screen past it, the highest of
+    // them would put the left edge beyond the end point and run the axis backwards, so
+    // the scale then starts at twice the end point instead — any scale will do, since
+    // every dot is drawn off it.
+    const all = rows.flatMap((r) => r.tracks);
+    const ahead = all.filter((t) => !t.past && t.latest != null).map((t) => t.latest);
+    const gp0 = all.find((t) => t.goalpost != null)?.goalpost;
+    const vals = ahead.length ? ahead
+      : gp0 > 0 ? [lower ? gp0 * 2 : gp0 / 2]
+      : all.map((t) => t.latest).filter((v) => v != null);
     sharedLeft = vals.length ? (lower ? Math.max(...vals) : Math.min(...vals)) : null;
     // BOTH ends have to be shared, or "one shared scale" is a different scale on every
     // row. It used to be enough to pin the left, because the goalpost was one number for
@@ -362,7 +401,9 @@ function makeScale(cfg, rows) {
     const L = sharedLeft ?? track.latest;
     let R = sharedRight ?? track.goalpost;
     // A log axis cannot reach zero, so an outcome aiming at zero gets half the best value
-    // any location currently achieves. Height aims at a positive value already.
+    // any location currently achieves. Nothing with a goal aims at zero since ADR-052 —
+    // the mortality rows and maths aim at the best value on record and height at a
+    // positive value — so this is dormant, and kept for an outcome that needs it.
     const bestEnd = shared ? sharedBest : track.best;
     if ((log || cfg.rightEnd === "halfBest") && R === 0 && bestEnd != null) R = bestEnd / 2;
     return [L, R];
@@ -478,21 +519,32 @@ export function prospectChart(host, cfg) {
   // that (ADR-045). Clamped to the end, its arrow would read as exactly 100%, so it runs
   // a short way out past the line and its field instead, into room taken from in front
   // of the goal value. How far past is in its value label and hover, not in the length.
-  const anyOver = rows.some((r) => r.tracks.some((t) => t.projections.some((pr) =>
+  // A DOT can sit past the right end too, since the mortality rows and maths aim at the
+  // best value on record among countries of more than a million people (ADR-052): a
+  // smaller country can be better already. It goes in the same run-out, for the same
+  // reason, and its value says how far past.
+  const anyOver = rows.some((r) => r.tracks.some((t) => t.past || t.projections.some((pr) =>
     pr.pct != null && pr.proj != null && (posOf(t)(t, pr.proj) ?? 0) > 1)));
   const runOut = anyOver ? RUN_OUT : 0;
   const plotX = gutterL + backGutter;
   const plotW = width - plotX - padR - runOut;
+  // Where a track's dot is drawn: at its value, or in the run-out when it is already past
+  // the end point.
+  const dotXOf = (t) => t.past ? plotX + plotW + runOut - 8
+    : plotX + Math.max(0, Math.min(1, posOf(t)(t, t.latest) ?? 0)) * plotW;
 
   // The axis names what the scale actually is. A per-row scale is a share of each row's
   // own gap, so it reads in per cent; a shared scale is real values in the outcome's
   // units, where per cent would be a different quantity on every row and mean nothing.
+  // "The gap to the end point", not "the distance to the target": the 100% mark is the end
+  // point printed at the right of every row, and the target is HALF of that gap, which the
+  // 50% tick and the green band already show (ADR-052).
   const axisTitle = sharedScale && rows[0]?.meta
     ? fullName(rows[0].meta)
-    : `Share of the distance to the target closed by ${S.meta.targetYear}`
+    : `Share of the gap to the end point closed by ${S.meta.targetYear}`
       + ` if recent trends continue`;
   const titleLines = compact && !sharedScale
-    ? [`Share of the distance to the target closed by ${S.meta.targetYear}`,
+    ? [`Share of the gap to the end point closed by ${S.meta.targetYear}`,
        "if recent trends continue"]
     : [axisTitle];
   // Split, because a panelled figure repeats the TICKS under every panel and the title
@@ -545,7 +597,7 @@ export function prospectChart(host, cfg) {
   const svg = el("svg", {
     class: "prospect-svg", width, height,
     viewBox: `0 0 ${width} ${height}`, role: "img",
-    "aria-label": cfg.title ?? "Prospects for halving the distance to the target by 2050",
+    "aria-label": cfg.title ?? "Prospects for halving the gap to the end point by 2050",
   });
   if (dirH) drawDirectionKey(svg, plotX, plotX + plotW);
 
@@ -557,8 +609,11 @@ export function prospectChart(host, cfg) {
     const [L] = t.row.panel.domain(t);
     return bands.map((q) => posOf(t)(t, L + q * (t.goalpost - L)));
   };
+  // A track past its end point has no gap to share out, and its "edges" would run the
+  // wrong way, so it neither sets the field nor breaks the alignment of everyone else's.
   const allEdges = showBands
-    ? rows.flatMap((r) => r.tracks.map(bandEdges)).filter((e) => e.every((v) => v != null))
+    ? rows.flatMap((r) => r.tracks.filter((t) => !t.past).map(bandEdges))
+      .filter((e) => e.every((v) => v != null))
     : [];
   const aligned = allEdges.length > 0 && allEdges.every((e) =>
     e.every((v, i) => Math.abs(v - allEdges[0][i]) < 0.002));
@@ -661,8 +716,8 @@ export function prospectChart(host, cfg) {
         const t = g.tracks[0];
         const q = rpos(t, t.latest);
         if (q == null) continue;
-        const w = textW(`${num(t.latest)}${compact && t.key ? " · " + t.key : ""}`);
-        const dx = plotX + Math.max(0, Math.min(1, q)) * plotW;
+        const w = textW(`${num(t.latest, meta)}${compact && t.key ? " · " + t.key : ""}`);
+        const dx = dotXOf(t);
         valAbove.set(g.at, sharedScale ? [dx - w / 2, dx + w / 2] : [plotX, plotX + w]);
       }
     }
@@ -670,7 +725,7 @@ export function prospectChart(host, cfg) {
     r.tracks.forEach((t, i) => {
       const cy = r.y + i * trackH + trackH / 2;
 
-      if (showBands && !aligned && !noGoal) {
+      if (showBands && !aligned && !noGoal && !t.past) {
         const e = bandEdges(t);
         if (e.every((v) => v != null)) {
           const stops = [0, e[0], e[1], 1];
@@ -701,7 +756,7 @@ export function prospectChart(host, cfg) {
       }
 
       const pLatest = pos(t, t.latest);
-      const dotX = plotX + Math.max(0, Math.min(1, pLatest ?? 0)) * plotW;
+      const dotX = dotXOf(t);
       const fill = arrowFill(t, null);
 
       // Geometry for every arrow on this line, worked out once so the connectors can be
@@ -732,7 +787,8 @@ export function prospectChart(host, cfg) {
       if (pLatest != null) {
         const dot = el("circle", { class: "mark-latest", cx: dotX, cy, r: 5 });
         dot.appendChild(el("title", {},
-          `${r.label} · ${SEX_LONG[t.sex]}\n${num(t.latest)} ${meta.unit} (${t.latestYear})`));
+          `${r.label} · ${SEX_LONG[t.sex]}\n${num(t.latest, meta)} ${meta.unit} (${t.latestYear})`
+          + (t.past ? `\nAlready past the end point, ${num(t.goalpost, meta)}` : "")));
         svg.appendChild(dot);
       }
 
@@ -750,10 +806,10 @@ export function prospectChart(host, cfg) {
         const held = meta.valueMax != null && pr.proj >= meta.valueMax;
         g.appendChild(el("title", {},
           `${r.label} · ${SEX_LONG[t.sex]} · ${windowLabel(pr.window)} trend `
-          + `(${pr.from}–${pr.to})\n${num(pr.proj)} ${meta.unit} by `
+          + `(${pr.from}–${pr.to})\n${num(pr.proj, meta)} ${meta.unit} by `
           + `${S.meta.targetYear} if this trend continues`
           + `${held ? " — held at the most this measure can be" : ""}`
-          + `\n${Math.round(pr.pct * 100)}% of the distance to the target closed — `
+          + `\n${num(pr.pct * 100)}% of the gap to the end point closed — `
           + `${STATUS[st]?.label}`));
         svg.appendChild(g);
 
@@ -761,7 +817,7 @@ export function prospectChart(host, cfg) {
         // scale. A dot labelled with today and an arrow labelled with 2050 is the whole
         // figure in two numbers; leaving the second to a hover made it the one thing
         // nobody could read off the page.
-        const txt = num(pr.proj);
+        const txt = num(pr.proj, meta);
         const spot = projLabelSpot(txt, {
           // An arrow past its end point may carry its value over the run-out, above itself.
           tipX, dir, cy, lo, hi: tipX > hi ? hi + runOut : hi, plotLo: plotX,
@@ -783,13 +839,13 @@ export function prospectChart(host, cfg) {
       const gcy = r.y + (first + last) * trackH / 2 + trackH / 2;
       const t = g.tracks[0];
       const pos = t.row.panel.pos;
-      const valText = `${num(t.latest)}${compact && t.key ? " · " + t.key : ""}`;
+      const valText = `${num(t.latest, meta)}${compact && t.key ? " · " + t.key : ""}`;
 
       // With a shared scale the dot moves along the axis, so its value belongs above the
       // block. With a per-row scale every dot sits at the left edge and the value goes in
       // the gutter, where it lines up down the figure.
       if (pos(t, t.latest) != null) {
-        const dotX = plotX + Math.max(0, Math.min(1, pos(t, t.latest))) * plotW;
+        const dotX = dotXOf(t);
         svg.appendChild(el("text", {
           class: "val-label",
           x: sharedScale ? dotX : compact ? plotX : gutterL - 10,
@@ -806,7 +862,7 @@ export function prospectChart(host, cfg) {
       const gl = el("text", {
         class: "goal-label", x: plotX + plotW + runOut + 10, y: gcy, "dominant-baseline": "middle",
       });
-      gl.appendChild(el("tspan", {}, num(t.goalpost)));
+      gl.appendChild(el("tspan", {}, num(t.goalpost, meta)));
       if (textKeys && !compact) {
         // Colour could not separate this many lines, so each is named instead. The key
         // belongs per line, not per group, so it is the one thing still repeated.
@@ -839,15 +895,20 @@ export function prospectChart(host, cfg) {
     // land. A per-row scale is measured in share of that row's own gap, so it ticks at
     // even shares of the gap and reports per cent.
     const ticks = sharedScale
-      ? niceTicks(L0, R0).map((v) => [at(refTrack, v), num(v)])
+      ? endTicked(niceTicks(L0, R0, 5, refTrack.row.meta)
+        .map((v) => [at(refTrack, v), num(v, refTrack.row.meta)]), refTrack, R0, plotW)
       : [0, 0.25, 0.5, 0.75, 1].map((q) =>
         [at(refTrack, L0 + q * (refTrack.goalpost - L0)), `${Math.round(q * 100)}%`]);
-    for (const [q, label] of ticks) {
+    for (const [q, label, end] of ticks) {
       if (q == null || q < -0.01 || q > 1.01) continue;
       const x = plotX + q * plotW;
-      svg.appendChild(el("line", { class: "axis-tick", x1: x, x2: x, y1: ay, y2: ay + 4 }));
+      svg.appendChild(el("line", {
+        class: end ? "axis-tick axis-end-tick" : "axis-tick", x1: x, x2: x, y1: ay,
+        y2: ay + (end ? 6 : 4),
+      }));
       svg.appendChild(el("text", {
-        class: "axis-label", x, y: ay + 17, "text-anchor": "middle",
+        class: end ? "axis-label axis-end-label" : "axis-label", x, y: ay + 17,
+        "text-anchor": "middle",
       }, label));
     }
     if (!withTitle) return;
@@ -861,12 +922,12 @@ export function prospectChart(host, cfg) {
 
   if (perPanelAxis) {
     for (const p of axisPanels) {
-      drawAxis(p.rows.flatMap((r) => r.tracks)[0], p, p.axisY, p === lastAxisPanel);
+      drawAxis(refTrackOf(p.rows), p, p.axisY, p === lastAxisPanel);
     }
   } else {
     // Taken from the CALLER's order, not the panel order: the axis is drawn off one row,
     // so reading it from `rows` would let turning panels on silently redraw it.
-    const ref = ordered.flatMap((r) => r.tracks)[0];
+    const ref = refTrackOf(ordered);
     if (ref) drawAxis(ref, ref.row.panel, plotBottom + 8, true);
   }
 
@@ -999,8 +1060,9 @@ export function prospectGrid(host, cfg) {
   // Room in front of the goal value for an arrow that passes its end point, as on the
   // standalone chart, and only when one does. Every column gets it, so the goal values
   // still line up down and across the figure.
-  const anyOver = panels.some((p) => p.rows.some((r) => r.tracks.some((t) =>
-    t.projections.some((pr) => pr.pct != null && pr.proj != null
+  // A dot already past its end point (ADR-052) needs the same room.
+  const anyOver = panels.some((p) => p.rows.some((r) => r.tracks.some((t) => t.past
+    || t.projections.some((pr) => pr.pct != null && pr.proj != null
       && (p.pos(t, pr.proj) ?? 0) > 1))));
   const runOut = anyOver ? RUN_OUT : 0;
   const cellW = (width - labelW) / cols;
@@ -1030,7 +1092,7 @@ export function prospectGrid(host, cfg) {
   // heading. So the title appears only where all five panels really do read the same per
   // cent, and the figure is shorter by its height where they do not.
   const axisTitle = sharedScale ? null
-    : `Share of the distance to the target closed by ${S.meta.targetYear}`
+    : `Share of the gap to the end point closed by ${S.meta.targetYear}`
       + ` if recent trends continue`;
 
   const rowY = [];
@@ -1125,7 +1187,7 @@ export function prospectGrid(host, cfg) {
         // gap is a different size, so a single band would be right for at most one of
         // them and the arrows carry status instead.
         const noGoal = !!r.meta.singleObservation;
-        if (!sharedScale && !noGoal) {
+        if (!sharedScale && !noGoal && !t.past) {
           const e = bandEdges(t);
           if (e.every((v) => v != null)) {
             const stops = [0, e[0], e[1], 1];
@@ -1149,7 +1211,10 @@ export function prospectGrid(host, cfg) {
         }
 
         const pLatest = pos(t, t.latest);
-        const dotX = plotX + Math.max(0, Math.min(1, pLatest ?? 0)) * plotW;
+        // Past its end point, the dot goes in the run-out beyond the line, as it does on
+        // the standalone chart.
+        const dotX = t.past ? plotX + plotW + runOut - 7
+          : plotX + Math.max(0, Math.min(1, pLatest ?? 0)) * plotW;
 
         const arrows = t.projections
           .filter((pr) => pr.pct != null && pr.proj != null)
@@ -1174,7 +1239,8 @@ export function prospectGrid(host, cfg) {
           const dot = el("circle", { class: "mark-latest", cx: dotX, cy, r: 4.5 });
           dot.appendChild(el("title", {},
             `${p.label} · ${r.label} · ${SEX_LONG[t.sex]}\n`
-            + `${num(t.latest)} ${r.meta.unit} (${t.latestYear})`));
+            + `${num(t.latest, r.meta)} ${r.meta.unit} (${t.latestYear})`
+            + (t.past ? `\nAlready past the end point, ${num(t.goalpost, r.meta)}` : "")));
           svg.appendChild(dot);
         }
 
@@ -1183,7 +1249,7 @@ export function prospectGrid(host, cfg) {
         // built from each sex's own level, so labelling the row once would put the boys'
         // goal beside the girls' line.
         const startsGroup = k === 0 || t.sex !== r.tracks[k - 1].sex;
-        const valText = `${num(t.latest)}${showKey && t.key ? " · " + t.key : ""}`;
+        const valText = `${num(t.latest, r.meta)}${showKey && t.key ? " · " + t.key : ""}`;
         // Where that value is about to be printed ABOVE this line, so an arrow's own label
         // slides clear rather than landing on top of it. Only a shared scale puts it
         // there; a per-row scale keeps it in the gutter, where nothing else goes.
@@ -1201,15 +1267,15 @@ export function prospectGrid(host, cfg) {
           g.appendChild(el("title", {},
             `${p.label} · ${r.label} · ${SEX_LONG[t.sex]} · `
             + `${windowLabel(pr.window)} trend (${pr.from}–${pr.to})\n`
-            + `${num(pr.proj)} ${r.meta.unit} by ${S.meta.targetYear} if this trend continues`
+            + `${num(pr.proj, r.meta)} ${r.meta.unit} by ${S.meta.targetYear} if this trend continues`
             + `${held ? " — held at the most this measure can be" : ""}\n`
-            + `${Math.round(pr.pct * 100)}% of the distance to the target closed — `
+            + `${num(pr.pct * 100)}% of the gap to the end point closed — `
             + `${STATUS[st]?.label}`));
           svg.appendChild(g);
 
           // Every arrow says where it lands, by the same rule the standalone chart uses:
           // in front of the tip, or above it where there is no room in front.
-          const txt = num(pr.proj);
+          const txt = num(pr.proj, r.meta);
           const spot = projLabelSpot(txt, {
             tipX, dir, cy, lo, hi: tipX > hi ? hi + runOut : hi, plotLo: plotX, avoid,
           });
@@ -1240,7 +1306,7 @@ export function prospectGrid(host, cfg) {
             svg.appendChild(el("text", {
               class: "goal-label", x: (sharedScale ? plotX + plotW : goalX) + runOut + 6,
               y: cy, "dominant-baseline": "middle",
-            }, num(t.goalpost)));
+            }, num(t.goalpost, r.meta)));
           }
         }
       });
@@ -1269,7 +1335,7 @@ export function prospectGrid(host, cfg) {
       // off it. Only the indicator reading reaches this, and it reaches it easily: maths
       // is published for both sexes only, so asking for male and female empties that
       // panel and would otherwise leave an axis under a column of "no data available".
-      const ref = p.rows.flatMap((r) => r.tracks)[0];
+      const ref = refTrackOf(p.rows);
       if (!ref) continue;
       const plotX = plotXOf(col);
       const [rlo, rhi] = p.domain(ref);
@@ -1277,15 +1343,20 @@ export function prospectGrid(host, cfg) {
         class: "axis-rule", x1: plotX, x2: plotX + plotW, y1: ay, y2: ay,
       }));
       const ticks = sharedScale
-        ? niceTicks(rlo, rhi, cols === 1 ? 5 : 4).map((v) => [p.pos(ref, v), num(v)])
+        ? endTicked(niceTicks(rlo, rhi, cols === 1 ? 5 : 4, ref.row.meta)
+          .map((v) => [p.pos(ref, v), num(v, ref.row.meta)]), ref, rhi, plotW)
         : shares.map((q) => [p.pos(ref, rlo + q * (ref.goalpost - rlo)),
           `${Math.round(q * 100)}%`]);
-      for (const [q, label] of ticks) {
+      for (const [q, label, end] of ticks) {
         if (q == null || q < -0.01 || q > 1.01) continue;
         const x = plotX + q * plotW;
-        svg.appendChild(el("line", { class: "axis-tick", x1: x, x2: x, y1: ay, y2: ay + 4 }));
+        svg.appendChild(el("line", {
+          class: end ? "axis-tick axis-end-tick" : "axis-tick", x1: x, x2: x, y1: ay,
+          y2: ay + (end ? 6 : 4),
+        }));
         svg.appendChild(el("text", {
-          class: "axis-label", x, y: ay + 16, "text-anchor": "middle",
+          class: end ? "axis-label axis-end-label" : "axis-label", x, y: ay + 16,
+          "text-anchor": "middle",
         }, label));
       }
     }
@@ -1605,7 +1676,8 @@ function tableView(panels, cfg) {
   t.innerHTML =
     `<thead><tr><th>${cfg.mode === "outcomes" ? "Indicator" : "Location"}</th>` +
     `<th>Sex</th><th>Trend</th>` +
-    `<th class="num">Latest</th><th class="num">Projected ${S.meta.targetYear}</th>` +
+    `<th class="num">Latest</th><th class="num">End point</th>` +
+    `<th class="num">Projected ${S.meta.targetYear}</th>` +
     `<th class="num">Gap closed</th><th>Status</th></tr></thead>`;
   const tb = document.createElement("tbody");
 
@@ -1620,21 +1692,26 @@ function tableView(panels, cfg) {
     // The unit rides with the heading where the panel IS an indicator, for the same
     // reason it does on the chart.
     if (p.label) {
-      add(`<th colspan="7">${p.label}${p.sublabel ? `, ${p.sublabel}` : ""}</th>`,
+      add(`<th colspan="8">${p.label}${p.sublabel ? `, ${p.sublabel}` : ""}</th>`,
         "panel-row");
     }
 
     for (const r of p.rows) {
       const name = cfg.mode === "outcomes" ? fullName(r.meta) : r.label;
       if (!r.tracks.length) {
-        add(`<td>${name}</td><td colspan="6" class="muted">no data available</td>`);
+        add(`<td>${name}</td><td colspan="7" class="muted">no data available</td>`);
         continue;
       }
       for (const tk of r.tracks) {
-        const latest = `${num(tk.latest)} <span class="muted">(${tk.latestYear})</span>`;
+        const latest = `${num(tk.latest, r.meta)} <span class="muted">(${tk.latestYear})</span>`;
+        // The end point the row is drawn to, now that it is a record and not 0 (ADR-052).
+        // An outcome measured once has none.
+        const end = `<td class="num">${r.meta.singleObservation || tk.goalpost == null
+          ? "–" : num(tk.goalpost, r.meta)}</td>`;
         if (!tk.projections.length) {
           add(`<td>${name}</td><td>${SEX_LONG[tk.sex]}</td>` +
-            `<td class="muted">no trend</td><td class="num">${latest}</td>` +
+            `<td class="muted">${tk.past ? "already past the end point" : "no trend"}</td>` +
+            `<td class="num">${latest}</td>${end}` +
             `<td class="num">–</td><td class="num">–</td><td>–</td>`);
           continue;
         }
@@ -1642,9 +1719,9 @@ function tableView(panels, cfg) {
           const st = statusOf(pr.pct, S.meta.bands);
           add(`<td>${name}</td><td>${SEX_LONG[tk.sex]}</td>` +
             `<td>${windowLabel(pr.window)} <span class="muted">(${pr.from}–${pr.to})</span></td>` +
-            `<td class="num">${latest}</td>` +
-            `<td class="num">${num(pr.proj)}</td>` +
-            `<td class="num">${pr.pct == null ? "–" : Math.round(pr.pct * 100) + "%"}</td>` +
+            `<td class="num">${latest}</td>${end}` +
+            `<td class="num">${num(pr.proj, r.meta)}</td>` +
+            `<td class="num">${pr.pct == null ? "–" : num(pr.pct * 100) + "%"}</td>` +
             `<td>${st ? STATUS[st].label : "–"}</td>`);
         }
       }

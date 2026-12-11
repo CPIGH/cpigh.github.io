@@ -10,6 +10,7 @@
 // of countries already in the table and would rank among its own members.
 
 import { num, fullName } from "../../assets/js/format.js";
+import { isPast } from "./prospect-chart.js";
 
 // One row's worth of arithmetic. `rate` reads against the outcome's own rule, so the two
 // branches are the same two the pipeline projects with.
@@ -28,7 +29,7 @@ function yearsToGoal(meta, rate, sex, band) {
 }
 
 // Ranked best-first by default, and "best" is direction-dependent: falling fastest for the
-// four that aim at zero, rising fastest for height. Sorting on the raw rate would put
+// four that aim to fall, rising fastest for height. Sorting on the raw rate would put
 // height's leaders at the bottom.
 const COLUMNS = [
   { key: "label", label: "Country", num: false },
@@ -71,6 +72,8 @@ export function rankingTable(host, cfg) {
       // row has to say which of the two it is.
       wrongWay: rate != null && Number.isFinite(rate) && rate !== 0
         && Math.sign(rate) !== better,
+      // Already better than the end point (ADR-052): no gap, so no rate and no years.
+      past: isPast(meta, rec.v, rec.g ?? meta.goalpost?.[sex]),
     });
   }
 
@@ -94,11 +97,14 @@ export function rankingTable(host, cfg) {
     return (typeof x === "string" ? x.localeCompare(y) : x - y) * dir;
   });
 
+  // A proportional rate is the rate at which the GAP to the end point closes, which since
+  // ADR-052 is not the rate at which the value falls, so the heading says so.
   const cols = COLUMNS.map((c) => ({
     ...c,
-    label: c.label ?? (c.key === "latest"
-      ? `Value (${meta.latestYear})`
-      : `${S.meta.targetYear} on this trend`),
+    label: c.key === "rate" && asPct ? `${c.label} in the gap`
+      : c.label ?? (c.key === "latest"
+        ? `Value (${meta.latestYear})`
+        : `${S.meta.targetYear} on this trend`),
   }));
 
   const table = document.createElement("table");
@@ -115,18 +121,19 @@ export function rankingTable(host, cfg) {
     const imp = r.rate == null ? null : r.rate * better;
     const rate = imp == null ? "–"
       : `${imp > 0 ? "+" : ""}${num(asPct ? imp * 100 : imp)}${unit}`;
-    // Whole years: the site's 1-10 rule would print "3.0", a precision this number does
-    // not have, being a duration read off a decade-long trend. And three different
-    // empties below, because they do not mean the same thing.
-    const years = r.years != null ? String(Math.round(r.years))
-      : r.wrongWay ? `<span class="wrong">moving away</span>`
-        : r.rate == null ? "–" : `<span class="muted">no change</span>`;
+    // Two significant figures like every other number on the site (2026-12-11): 3.2, 18,
+    // 120. It was whole years until then. And three different empties below, because they
+    // do not mean the same thing.
+    const years = r.years != null ? num(r.years)
+      : r.past ? "already past"
+        : r.wrongWay ? `<span class="wrong">moving away</span>`
+          : r.rate == null ? "–" : `<span class="muted">no change</span>`;
     tr.innerHTML =
       `<td class="num rank">${i + 1}</td>`
       + `<th scope="row">${r.label}</th>`
       + `<td class="num${r.wrongWay ? " wrong" : ""}">${rate}</td>`
-      + `<td class="num">${num(r.latest)}</td>`
-      + `<td class="num">${r.proj == null ? "–" : num(r.proj)}</td>`
+      + `<td class="num">${num(r.latest, meta)}</td>`
+      + `<td class="num">${r.proj == null ? "–" : num(r.proj, meta)}</td>`
       + `<td class="num">${years}</td>`;
     tb.appendChild(tr);
   });

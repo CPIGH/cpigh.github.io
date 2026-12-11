@@ -6,20 +6,25 @@
 // back when a reader downloads the figure. Text in a figure is never grey and never wears
 // a series colour (ADR-043): a coloured mark beside it carries the identity.
 
-import { num } from "../../assets/js/format.js";
+import { num, printsExactly } from "../../assets/js/format.js";
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 // Round steps (1, 2, 2.5, 5 times a power of ten) covering [lo, hi] in about n intervals.
+// A step is passed over when a tick it lands on would PRINT as another number: labels show
+// two significant figures (2026-12-11), so 12.5 would read "13" and 105 "110".
 export function niceTicks(lo, hi, n = 5) {
   if (!(hi > lo)) hi = lo + 1;
   const raw = (hi - lo) / n;
   const p = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((k) => k * p).find((s) => s >= raw);
-  const t = [];
-  for (let v = Math.floor(lo / step) * step; v <= hi + step * 1e-9; v += step) t.push(+v.toFixed(10));
-  if (t.at(-1) < hi) t.push(+(t.at(-1) + step).toFixed(10));
+  let t = [];
+  for (const step of [1, 2, 2.5, 5, 10, 20].map((k) => k * p).filter((s) => s >= raw)) {
+    t = [];
+    for (let v = Math.floor(lo / step) * step; v <= hi + step * 1e-9; v += step) t.push(+v.toFixed(10));
+    if (t.at(-1) < hi) t.push(+(t.at(-1) + step).toFixed(10));
+    if (t.every((v) => printsExactly(v))) return t;
+  }
   return t;
 }
 
@@ -219,7 +224,7 @@ export function barChart(host, o) {
     const r = o.rows[+el.dataset.i];
     el.addEventListener("pointermove", (ev) => showTip(
       `<strong>${esc(r.name)}</strong><div class="dx-tip-row"><span>Contribution</span><b>${num(r.value)}</b></div>
-       <div class="dx-tip-row"><span>Share of the gap</span><b>${o.total ? Math.round((100 * r.value) / o.total) + "%" : "–"}</b></div>
+       <div class="dx-tip-row"><span>Share of the gap</span><b>${o.total ? num((100 * r.value) / o.total) + "%" : "–"}</b></div>
        <div class="dx-tip-unit">${esc(o.unit)}</div>`, ev));
     el.addEventListener("pointerleave", hideTip);
   }

@@ -4,9 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Future Trajectories — Child Health 2050</title>
-  <meta name="description" content="Prospects for halving the distance to the target on five child health indicators by 2050, if recent trends continue." />
+  <meta name="description" content="Prospects for halving the gap to the best on record on five child health indicators by 2050, if recent trends continue." />
   <meta property="og:title" content="Future Trajectories — Child Health 2050" />
-  <meta property="og:description" content="Prospects for halving the distance to the target on five child health indicators by 2050, if recent trends continue." />
+  <meta property="og:description" content="Prospects for halving the gap to the best on record on five child health indicators by 2050, if recent trends continue." />
   <!-- Keep until the site launches; delete this line to let search engines index it. -->
   <meta name="robots" content="noindex" />
   <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml" />
@@ -62,8 +62,6 @@
               <legend>Axis</legend>
               <label class="opt"><input type="radio" name="scale1" value="linear" checked /> Linear</label>
               <label class="opt"><input type="radio" name="scale1" value="log" /> Log</label>
-              <p class="note">A log axis can't reach zero, so it ends at half the best
-                value any country currently reaches.</p>
             </fieldset>
             <fieldset data-role="layout">
               <legend>Layout</legend>
@@ -320,7 +318,7 @@
 
 <script type="module">
 import { locations, summary } from "../assets/js/data.js";
-import { prospectChart, prospectGrid, prospectLegend } from "./js/prospect-chart.js";
+import { prospectChart, prospectGrid, prospectLegend, isPast } from "./js/prospect-chart.js";
 import { changeDistribution, distributionTable } from "./js/change-distribution.js";
 import { rankingTable } from "./js/ranking-table.js";
 import { locationPicker } from "../assets/js/location-picker.js";
@@ -762,14 +760,9 @@ const WINDOW_PROSE = {
   t5_10: "five to ten years ago", t10_15: "ten to fifteen years ago",
 };
 
-// The note used to round totals to whole centimetres, on the argument that "4.0 cm for
-// boys" is false precision in a paragraph. That held while the targets were 4.047 and
-// 3.039, where a whole number was accurate to 1%. On the 25-year window they are 3.725
-// and 2.926, and rounding those to "4" and "3" overstates the boys' target by 7% — so
-// totals now use `num`, the site-wide rule, like everything else. The per-decade rates
-// keep a decimal and drop a trailing zero, which is what lets 0.98 read as "1" beside 1.3
-// without claiming either is exact.
-const cmRate = (v) => String(Math.round(v * 10) / 10);
+// Centimetres per decade, at two significant figures like every other number here
+// (2026-12-11). It kept one decimal and dropped a trailing zero until then, so 0.98 read as
+// "1"; now it reads "0.98".
 
 const SEX_WORD = { 1: "boys", 2: "girls", 3: "both sexes" };
 
@@ -785,6 +778,56 @@ function listOf(xs) {
   if (xs.length <= 1) return xs.join("");
   return `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 }
+
+// ---- The record end points (ADR-052) ---------------------------------------------------
+// The mortality rows and math aim at halving the gap to the best value on record among
+// countries of more than a million people. Until 2026-12-11 they aimed at 0, where half the
+// gap and half the value are one thing; now they are not, so every note that states the goal
+// says "the gap" in so many words. These three are shared by the five-indicator and
+// comparison notes, the distribution note and the ranking note, so the records are stated
+// one way everywhere.
+const isRecord = (k) => S.outcomes[k].goalpostBasis === "best value on record"
+  && !S.outcomes[k].singleObservation;
+
+// An indicator's name inside a sentence: "below PISA math minimum", not "below pisa math
+// minimum", which a plain toLowerCase gives.
+const inSentence = (label) => label[0].toLowerCase() + label.slice(1);
+
+// "Neonatal mortality: 0.82 for boys (Japan, 2022) and 0.65 for girls (Belarus, 2024)".
+// Joined with semicolons by the caller, because several labels contain a comma. A single
+// indicator drops its name, which the sentence has just given.
+function recordList(keys, sexes) {
+  return keys.map((k) => {
+    const m = S.outcomes[k];
+    const pct = m.unit.startsWith("%") ? "%" : "";
+    const ss = sexes.filter((s) => m.goalpost?.[s] != null);
+    if (!ss.length) return null;
+    return `${keys.length > 1 ? `${m.label}: ` : ""}${listOf(ss.map((s) => {
+      const h = m.goalpostHolder?.[s];
+      return `${num(m.goalpost[s])}${pct}${ss.length > 1 ? ` for ${SEX_WORD[s]}` : ""}`
+        + (h ? ` (${h.label}, ${h.year})` : "");
+    }))}`;
+  }).filter(Boolean);
+}
+
+// "countries with more than a million people since 1990 (2009 for below PISA math
+// minimum)" — who could set the record, and from when.
+function recordPool(keys) {
+  const pop = S.outcomes[keys[0]].recordMinPop;
+  const who = pop === 1e6 ? "a million" : pop % 1e6 === 0 ? `${pop / 1e6} million`
+    : Number(pop).toLocaleString("en-US");
+  const first = S.outcomes[keys[0]].recordSince;
+  const odd = keys.filter((k) => S.outcomes[k].recordSince !== first);
+  return `countries with more than ${who} people since ${first}`
+    + (odd.length ? ` (${odd.map((k) => `${S.outcomes[k].recordSince} for`
+      + ` ${inSentence(S.outcomes[k].label)}`).join("; ")})` : "");
+}
+
+// The locations among `cs` already better than the record on `k`, for any of `sexes`.
+const pastOn = (k, cs, sexes) => (cs ?? []).filter((c) => sexes.some((s) => {
+  const r = S.data[c]?.[k]?.[s];
+  return r && isPast(S.outcomes[k], r.v, r.g ?? S.outcomes[k].goalpost?.[s]);
+}));
 
 // The sentences that belong to the INDICATORS on screen rather than to a layout, so both
 // figures draw from one place. The comparison figure used to get a two-line note while the
@@ -802,19 +845,36 @@ function indicatorNotes(keys, o, codes) {
       + ` halving the value, with the end point at 0.`);
   }
 
-  // A goalpost set by one economy's best year. Named, with its year, because "halve the gap
-  // to 5%" is a claim about where 5% came from.
-  for (const k of keys.filter((k) => meta(k).goalpostBasis === "best value on record")) {
-    const m = meta(k);
-    const sexes = (o.sexes ?? [o.sex]).filter((s) => m.goalpost?.[s] != null);
-    const recs = sexes.map((s) => {
-      const h = m.goalpostHolder?.[s];
-      const who = h ? ` (${h.label}, ${h.year})` : "";
-      return `${num(m.goalpost[s])}%${sexes.length > 1 ? ` for ${SEX_WORD[s]}` : ""}${who}`;
-    });
-    if (recs.length) {
-      out.push(`${m.label} aims at halving the gap to the best value any economy has recorded`
-        + ` since ${m.recordSince}: ${listOf(recs)}. That is its end point, rather than 0.`);
+  // A goalpost set by one country's best year. Named, with its year, because "halve the gap
+  // to 0.74" is a claim about where 0.74 came from. Grouped by family in the lead, since the
+  // labels carry commas and four of them in a row read as seven items.
+  const rec = keys.filter(isRecord);
+  const sexes = o.sexes ?? [o.sex];
+  const recs = recordList(rec, sexes);
+  if (recs.length) {
+    const fams = [...new Set(rec.map((k) => meta(k).family))];
+    const who = rec.length === 1 ? `${meta(rec[0]).label} aims`
+      : `The ${listOf(fams)} rows aim`;
+    // Wording settled 2026-12-11. "Lowest" is read off the direction, which is "lower" for
+    // every record row today.
+    const low = rec.every((k) => meta(k).direction === "lower") ? "lowest" : "best";
+    out.push(`${who} at halving the gap between each location's ${S.meta.baseYear} value and`
+      + ` the ${low === "best" ? "best" : "lowest (best)"} value on record, considering`
+      + ` ${recordPool(rec)}: ${recs.join("; ")}.`
+      // The charts draw it; the ranking table, which also reads these notes, has no lines.
+      + (o.trends ? ` This ${low} value is the end point printed at the right of each line,`
+        + ` and the ${S.meta.targetYear} target is the 50% mark, halfway there.` : ""));
+    // Who is already past it, named, since their rows look unlike every other. Only on the
+    // charts, which carry `trends`; the ranking table says it in its own terms.
+    const past = !o.trends ? [] : rec.map((k) => {
+      const cs = pastOn(k, codes, sexes);
+      return cs.length ? `${listNames(cs)} on ${inSentence(meta(k).label)}` : null;
+    }).filter(Boolean);
+    if (past.length) {
+      out.push(`Already better than the record, and so drawn past the end of the line with`
+        + ` no arrow: ${past.join("; ")}. That is a country too small to set the record, or`
+        + ` the record holder itself, whose ${S.meta.baseYear} value is carried a year past its`
+        + ` published best on its own trend.`);
     }
   }
 
@@ -825,19 +885,23 @@ function indicatorNotes(keys, o, codes) {
     out.push(`Height aims at half the largest ${W}-year gain on record, ${b.label}'s in`
       + ` ${b.from}–${b.to}:`
       + ` ${num(h.target["1"])} cm for boys and ${num(h.target["2"])} cm for girls, about`
-      + ` ${cmRate(h.target["1"] / decades)} and ${cmRate(h.target["2"] / decades)} cm per`
+      + ` ${num(h.target["1"] / decades)} and ${num(h.target["2"] / decades)} cm per`
       + ` decade. Its end point is therefore each country's own ${h.latestYear} height plus`
       + ` that full gain (${num(h.goalpostGain["1"])} cm for boys,`
       + ` ${num(h.goalpostGain["2"])} cm for girls), so the goalpost differs by country. An`
       + ` arrow that runs past the end of its line is on course to beat that record.`);
   }
 
+  // A proportional rate is measured on the gap to the end point, which since ADR-052 is not
+  // the value: a 5% a year fall in the gap to 0.74 is not a 5% a year fall in mortality.
   const units = [];
-  if (keys.some((k) => meta(k).trendRule !== "linear")) units.push("per cent a year");
+  if (keys.some((k) => meta(k).trendRule !== "linear" && !meta(k).singleObservation)) {
+    units.push(`per cent a year, measured on the gap to the end point`);
+  }
   if (keys.some((k) => meta(k).trendRule === "linear")) units.push("cm a year for height");
   const windows = (o.trends ?? [o.window]).map((w) => WINDOW_PROSE[w] ?? w);
   out.push(`Recent trends are the average annual rate of improvement over`
-    + ` ${listOf(windows)} (${listOf(units)}).`);
+    + ` ${listOf(windows)}${units.length ? ` (${units.join("; ")})` : ""}.`);
 
   // Only the ones actually carried, and only when they are on screen — the sentence
   // disappears by itself when a source catches up.
@@ -964,27 +1028,37 @@ function rankingNote(res, o) {
   const band = Math.round(S.meta.bands[1] * 100);
   const n = res.rows.length;
   const wrong = res.rows.filter((r) => r.wrongWay).length;
+  const past = res.rows.filter((r) => r.past);
   const reach = res.rows.filter((r) => r.years != null
     && r.years <= S.meta.targetYear - m.latestYear).length;
   const notes = [
     // "a ${WINDOW_PROSE[...]} trend" read as "a the past ten years trend": these phrases
     // are written to follow "over", which is how the other three callers use them.
     `All ${n} countries with a trend over ${WINDOW_PROSE[o.window] ?? o.window} for`
-    + ` ${fullName(m).toLowerCase()}, drawn for`
+    + ` ${inSentence(fullName(m))}, drawn for`
     + ` ${o.sex === "3" ? "both sexes" : o.sex === "1" ? "males" : "females"}. Countries`
     + ` only — a regional aggregate is a weighted mean of countries already in the table.`,
-    // Says what the target IS rather than calling it "half the gap". On four of the five
-    // the goalpost is zero, so the distance to it and the value are the same number and
-    // "half the gap" is a roundabout way of saying "half of it".
+    // Says what the target IS, in the indicator's own units. Since ADR-052 the mortality rows
+    // and math aim at half the GAP to a record rather than half the value, and the two
+    // differ by exactly the record, so it is named here rather than left to the end of the
+    // note.
     `"Years to the goal" is how long this country would need at its current pace to reach`
     + ` the ${S.meta.targetYear} target — ${m.trendRule === "linear"
         ? `a rise of ${m.target?.[o.sex] != null ? `${num(m.target[o.sex])} cm` : "half the"
             + " largest gain on record"}`
-        : m.goalpost?.[o.sex] ? `halving its ${m.latestYear} gap to the best value on record,`
-            + ` ${num(m.goalpost[o.sex])}%`
+        : m.goalpost?.[o.sex] ? `halving the gap between its ${m.latestYear} value and the`
+            + ` best value on record, ${num(m.goalpost[o.sex])}`
+            + `${m.unit.startsWith("%") ? "%" : ` ${m.unit}`}`
         : `halving its ${m.latestYear} value`} — read as a duration.`
     + ` ${reach} of ${n} reach it within the ${S.meta.targetYear - m.latestYear}`
     + ` years to ${S.meta.targetYear}.`,
+    past.length
+      ? `${listNames(past.map((r) => r.code))} ${past.length === 1 ? "is" : "are"} already`
+        + ` better than the record, so ${past.length === 1 ? "its row says" : "their rows say"}`
+        + ` "already past" and carry no rate: there is no gap left to close. That is a country`
+        + ` too small to set the record, or the record holder itself, whose`
+        + ` ${S.meta.baseYear} value is carried a year past its published best on its own trend.`
+      : null,
     wrong
       ? `${wrong} ${wrong === 1 ? "country is" : "countries are"} moving away from the goal,`
         + ` so no number of years would get there on this trend; those rows say "moving`
@@ -1144,11 +1218,10 @@ function distWindowYears(res) {
 
 // What the target actually is, in each panel's own units, and where the line comes from.
 //
-// It used to be described only as "half the gap", which is exact but abstract: on every
-// indicator aiming at zero the gap IS the value, so "halve the gap" is a roundabout way of
-// saying "halve it". Stated by RULE rather than by listing the panels it applies to —
-// several labels contain a comma ("Mortality, 1–59 months"), so a list of four of them
-// reads as seven items.
+// Stated by RULE rather than by listing the panels it applies to — several labels contain a
+// comma ("Mortality, 1–59 months"), so a list of four of them reads as seven items. The
+// record rows lead, since they are most of the panels (ADR-052), and height follows as the
+// exception; "the exception" needs something before it to be an exception to.
 function distTargetSentences(res) {
   const sex = state.fig3.sex;
   const zero = res.drawn.filter((d) => d.meta.goalpostBasis === "zero");
@@ -1159,21 +1232,38 @@ function distTargetSentences(res) {
     out.push(`The target is to halve the ${zero[0].meta.latestYear} value by`
       + ` ${S.meta.targetYear}.`);
   }
+  // The record rows: the goal is half the GAP to a record, and the rate on their axis is
+  // measured on that gap, which is not the rate at which the value itself falls.
+  const rec = res.drawn.map((d) => d.key).filter(isRecord);
+  const recs = recordList(rec, [sex]);
+  if (recs.length) {
+    const fams = [...new Set(rec.map((k) => S.outcomes[k].family))];
+    out.push(`${rec.length === 1 ? `${S.outcomes[rec[0]].label} aims`
+      : `The ${listOf(fams)} panels aim`} at halving, by ${S.meta.targetYear}, the gap`
+      + ` between each country's ${res.drawn[0].meta.latestYear} value and the best value on`
+      + ` record — not at halving the value itself — so ${rec.length === 1 ? "its rate is"
+        : "their rates are"} measured on that gap. The record is the lowest (best) value`
+      + ` among ${recordPool(rec)}: ${recs.join("; ")}.`);
+    const past = res.drawn.filter((d) => isRecord(d.key) && d.past?.length).map((d) =>
+      `${listNames(d.past)} on ${inSentence(d.meta.label)}`);
+    if (past.length) {
+      out.push(`Countries already better than the record have no gap left, so no rate, and are`
+        + ` not in the panels: ${past.join("; ")}. They are countries too small to set the`
+        + ` record, or a record holder whose ${S.meta.baseYear} value is carried a year past`
+        + ` its published best on its own trend.`);
+    }
+  }
   if (gain.length) {
     const g = gain[0];
     const t = g.meta.target?.[sex];
-    out.push(`${listOf(gain.map((d) => d.meta.label))} ${gain.length > 1 ? "are" : "is"} the`
-      + ` exception: ${gain.length > 1 ? "they aim" : "it aims"} at a rise of`
-      + `${t != null ? ` ${num(t)} cm` : " a fixed amount"} instead — half the largest`
-      + ` ${S.meta.targetYear - g.meta.latestYear}-year gain on record,`
+    const lead = out.length
+      ? `${listOf(gain.map((d) => d.meta.label))} ${gain.length > 1 ? "are" : "is"} the`
+        + ` exception: ${gain.length > 1 ? "they aim" : "it aims"} at a rise of`
+      : `${listOf(gain.map((d) => d.meta.label))} aim${gain.length > 1 ? "" : "s"} at a rise of`;
+    out.push(`${lead}${t != null ? ` ${num(t)} cm` : " a fixed amount"}${out.length ? " instead" : ""}`
+      + ` — half the largest ${S.meta.targetYear - g.meta.latestYear}-year gain on record,`
       + ` ${g.meta.goalpostHolder["3"].label}'s in`
       + ` ${g.meta.goalpostHolder["3"].from}–${g.meta.goalpostHolder["3"].to}.`);
-  }
-  const best = res.drawn.filter((d) => d.meta.goalpostBasis === "best value on record");
-  for (const d of best) {
-    const h = d.meta.goalpostHolder?.[sex];
-    out.push(`${d.meta.label} aims instead at halving the gap to the best value on record,`
-      + ` ${num(d.meta.goalpost?.[sex])}%${h ? ` (${h.label}, ${h.year})` : ""}.`);
   }
   if (!out.length) return [];
 
@@ -1194,8 +1284,9 @@ function distributionNote(res) {
   const notes = [
     `Each panel is the distribution of the average annual rate of improvement across`
     + ` countries ${distWindowYears(res)} for ${sexWord}. Improvement is signed so that`
-    + ` better is positive: for the indicators that aim to fall it is the annual rate of`
-    + ` decline, so a country getting worse sits below zero.`,
+    + ` better is positive: for the indicators that aim to fall it is the annual rate at`
+    + ` which the gap to the end point shrinks, so a country falling further behind sits`
+    + ` below zero.`,
     ...distTargetSentences(res),
     highlightNote(res),
   ];

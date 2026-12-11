@@ -282,6 +282,10 @@ a.card p { margin: 0; color: var(--muted); font-size: 0.92rem; }
    like a reading rather than like furniture. */
 .prospect-svg .dist-req-tick { stroke: var(--chart-mark); stroke-width: 1.5; }
 .prospect-svg .dist-req-label { font-weight: 700; }
+/* The same treatment for the end point at the right of a shared value axis, which is the
+   record the rows aim at (ADR-052) and the one number on that axis not to interpolate. */
+.prospect-svg .axis-end-tick { stroke: var(--chart-mark); stroke-width: 1.5; }
+.prospect-svg .axis-end-label { font-weight: 700; }
 .prospect-svg .dist-count text {
   fill: var(--fg); font-size: 10.5px; font-variant-numeric: tabular-nums;
   stroke: var(--chart-surface); stroke-width: 3; paint-order: stroke;
