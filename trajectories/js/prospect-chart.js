@@ -898,7 +898,7 @@ export function prospectChart(host, cfg) {
       ? endTicked(niceTicks(L0, R0, 5, refTrack.row.meta)
         .map((v) => [at(refTrack, v), num(v, refTrack.row.meta)]), refTrack, R0, plotW)
       : [0, 0.25, 0.5, 0.75, 1].map((q) =>
-        [at(refTrack, L0 + q * (refTrack.goalpost - L0)), `${Math.round(q * 100)}%`]);
+        [at(refTrack, L0 + q * (refTrack.goalpost - L0)), q === 0.5 ? "50% goal" : `${Math.round(q * 100)}%`]);
     for (const [q, label, end] of ticks) {
       if (q == null || q < -0.01 || q > 1.01) continue;
       const x = plotX + q * plotW;
@@ -1346,7 +1346,7 @@ export function prospectGrid(host, cfg) {
         ? endTicked(niceTicks(rlo, rhi, cols === 1 ? 5 : 4, ref.row.meta)
           .map((v) => [p.pos(ref, v), num(v, ref.row.meta)]), ref, rhi, plotW)
         : shares.map((q) => [p.pos(ref, rlo + q * (ref.goalpost - rlo)),
-          `${Math.round(q * 100)}%`]);
+          q === 0.5 ? "50% goal" : `${Math.round(q * 100)}%`]);
       for (const [q, label, end] of ticks) {
         if (q == null || q < -0.01 || q > 1.01) continue;
         const x = plotX + q * plotW;

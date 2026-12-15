@@ -259,6 +259,13 @@ function drawPanel(g, d, cfg) {
   // Nor above the most the measure can be — a share past 100% is not a place on the axis.
   if (level && d.meta.valueMax != null) hi = Math.min(hi, d.meta.valueMax);
   const clipped = vals.filter((v) => v < lo || v > hi).length;
+  // Values cut off the axis are still counted, so each end says how many lie beyond it
+  // (from the Compass review version 1.0.0, ADR-054). Under the tick labels, at the ends.
+  const nLow = vals.filter((v) => v < lo).length, nHigh = vals.filter((v) => v > hi).length;
+  if (nLow) g.appendChild(el("text", { class: "dist-clipped", x: PAD.l, y: PANEL_H - 4, "text-anchor": "start" },
+    `◀ ${nLow} outside range`));
+  if (nHigh) g.appendChild(el("text", { class: "dist-clipped", x: PAD.l + plotW, y: PANEL_H - 4, "text-anchor": "end" },
+    `${nHigh} outside range ▶`));
 
   const x =(v) => PAD.l + ((v - lo) / (hi - lo)) * plotW;
 

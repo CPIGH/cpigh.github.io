@@ -362,7 +362,7 @@ const state = {
   fig3: { display: "density", sex: "3", window: "t10", extras: [] },
   fig5: { display: "density", sex: "3", extras: [] },
   // Countries picked out inside the two distributions. Shared by both, and not the picker.
-  highlight: list("hl", []).filter((c) => L.locations[c]?.type === "country"),
+  highlight: list("hl", list("loc", ["NGA"])).filter((c) => L.locations[c]?.type === "country"),
   // `sortBy`/`sortDir` live in state so a re-render from any other control keeps the
   // reader's sort. A null direction means "the sensible one for this column" — best-first
   // for a measure, A-Z for a name.
@@ -1455,7 +1455,9 @@ function syncUrl() {
   if (state.locs.join(",") !== "NGA") u.set("loc", state.locs.join(","));
   if (state.outcome !== "nnm") u.set("indicator", state.outcome);
   if (state.comparators) u.set("vs", state.comparators.join(","));
-  if (state.highlight.length) u.set("hl", state.highlight.join(","));
+  // Highlights default to the selected countries, so they go in the link only when they differ.
+  if (state.highlight.join(",") !== state.locs.filter((c) => L.locations[c]?.type === "country").join(","))
+    u.set("hl", state.highlight.join(","));
   const cfg = {};
   for (let n = 1; n <= 5; n++) if (JSON.stringify(state[`fig${n}`]) !== FIG_DEFAULTS[n]) cfg[`fig${n}`] = state[`fig${n}`];
   if (state.outcome4 !== "nnm") cfg.outcome4 = state.outcome4;
@@ -1483,7 +1485,11 @@ locationPicker($("#picker"), L.locations, state.locs, (next) => {
   // No fallback to Nigeria. Deselecting everything used to leave the default location on
   // screen with nothing in the picker saying so, which reads as a figure about a country
   // the reader did not choose.
+  // Highlights that still match the selected countries follow the picker; once a reader has
+  // chosen their own, they stay (from the Compass review version 1.0.0, ADR-054).
+  const follow = state.highlight.join(",") === state.locs.filter((c) => L.locations[c]?.type === "country").join(",");
   state.locs = next;
+  if (follow) { state.highlight = next.filter((c) => L.locations[c]?.type === "country"); paintHighlightChips(); renderFig3(); renderFig5(); }
   renderFig1(); paintCompChips(); renderFig2(); syncUrl();
 });
 
