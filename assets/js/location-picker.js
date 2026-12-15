@@ -41,7 +41,7 @@ const AGG_GROUPS = [
 // taught this file about — a new prefix should be filed oddly, never dropped.
 const aggGroup = (code) => (AGG_GROUPS.find(([, test]) => test(code)) ?? [AGG])[0];
 
-export function locationPicker(host, locations, initial, onChange) {
+export function locationPicker(host, locations, initial, onChange, { max = Infinity } = {}) {
   const codes = Object.keys(locations);
   const selected = new Set(initial.filter((c) => locations[c]));
 
@@ -93,11 +93,11 @@ export function locationPicker(host, locations, initial, onChange) {
   host.innerHTML =
     `<div class="chips" role="list"></div>
      <details class="loc-browse">
-       <summary><span>Search or browse <span class="all-count">${codes.length}</span> locations</span></summary>
+       <summary><span>Search or browse <span class="all-count">${codes.length}</span> <span class="count-noun">locations</span></span></summary>
        <div class="panel">
          <input class="search" type="search" placeholder="Search countries and regions…"
                 aria-label="Search locations" autocomplete="off" />
-         <div class="tree"></div>
+         <p class="picker-limit" role="status" aria-live="polite"></p><div class="tree"></div>
          <p class="tree-empty" hidden>No location matches that search.</p>
        </div>
      </details>`;
@@ -156,14 +156,17 @@ export function locationPicker(host, locations, initial, onChange) {
   }
 
   function syncBoxes() {
+    host.querySelector(".picker-limit").textContent = Number.isFinite(max) ? `${selected.size}/${max} places selected. ${selected.size >= max ? "Remove one to add another." : "Select up to " + max + " places."}` : "";
     for (const box of tree.querySelectorAll("input[type=checkbox]")) {
       box.checked = selected.has(box.value);
+      box.disabled = !box.checked && selected.size >= max;
     }
   }
 
   tree.addEventListener("change", (e) => {
     const box = e.target;
-    if (box.checked) selected.add(box.value); else selected.delete(box.value);
+    if (box.checked && selected.size < max) selected.add(box.value); else selected.delete(box.value);
+    syncBoxes();
     paintChips();
     emit();
   });
@@ -187,6 +190,7 @@ export function locationPicker(host, locations, initial, onChange) {
     }
     // A search that matches nothing must say so, not just leave an empty box.
     host.querySelector(".all-count").textContent = total;
+    host.querySelector(".count-noun").textContent = total === 1 ? "location" : "locations";
     empty.hidden = total > 0;
   });
 

@@ -3,6 +3,7 @@
 // comparison countries, policy evidence, interpretation, sources), filled from the same data
 // the page draws, with the chart drawn as vector lines.
 
+import { sourceUrls } from "../assets/js/source-registry.js";
 import { num } from "../assets/js/format.js";
 import { Pdf, PAGE, textWidth } from "./pdf.js";
 
@@ -147,15 +148,18 @@ export function briefingPdf(v) {
   if (v.ranked.length) para(`Closest matches for this indicator: ${v.ranked.slice(0, 5).map((p) => `${p.name} ${num(p.score)}`).join(", ")}.`, { size: 8.5, color: MUTED });
   para(`Countries are ranked by how close their profile was in 2000 on: ${v.match.map((m) => `${m.label} (${m.w}%)`).join(", ")}. Each difference is scaled by its range across countries, weighted and summed; the score is 100 x (1 - distance). It is a simple screen on a few published characteristics, not a validated measure of comparability.`, { size: 8.5, color: MUTED });
 
-  // ---- Policy evidence (a placeholder, as on the page)
+  // ---- Policy evidence (the preliminary records, as on the page)
   heading("Evidence behind the pathways");
   para(v.evidence, { color: MUTED });
 
   // ---- Interpretation and sources
   heading("Interpretation");
+  para("The matching is provisional. Governance, health spending, donor dependence, conflict and further nutrition measures are not in the country profiles. The scores do not say whether a policy would transfer between countries. All values are point estimates; uncertainty intervals are not shown.");
+  if (v.causes) para("Nutritional deficiencies, where coded as the underlying cause, are counted in All other causes here. Deaths attributable to undernutrition overlap the underlying causes, so they cannot be added to these shares.");
+  para("Questions for the evidence: when was a policy implemented, were its targets met, were services delivered and financing sustained, and what evidence points the other way? These trajectories do not establish the effect of any policy.");
   para("Every number is an estimate as its source published it, rounded for display. Countries that started in a similar place and followed different paths are worth a closer look; the comparison alone does not show what caused the difference.");
   heading("Sources");
-  const sources = [`${metric.source}: ${metric.label.toLowerCase()}`];
+  const sources = [`${metric.source}: ${metric.label.toLowerCase()}`, sourceUrls(metric.source)];
   if (metric.group === "mortality") sources.push("WHO Global Health Estimates 2023: causes of death");
   if (v.series.some((s) => s.type === "benchmark")) sources.push("UN IGME: the regional, income-group and world lines (aggregates it publishes)");
   sources.push("World Bank World Development Indicators, UN World Population Prospects 2024 and the WHO/UNICEF JMP: the 2000 profiles used to match countries");

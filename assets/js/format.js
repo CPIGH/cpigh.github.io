@@ -39,8 +39,15 @@ export function num(v, meta) {
   return r.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
 }
 
-export const pct = (v) =>
-  v == null || !Number.isFinite(v) ? "–" : `${num(v * 100)}%`;
+// A share as a percentage. Just under a status threshold (50%, 25%), two significant figures
+// would print the threshold itself (49.6% as "50%") beside a verdict of "Partial", so such a
+// value prints as "<50%" (from the Compass review version 1.0.0, ADR-054).
+export function pct(v) {
+  if (v == null || !Number.isFinite(v)) return "–";
+  const p = num(v * 100);
+  for (const t of [0.5, 0.25]) if (v < t && p === num(t * 100)) return `<${p}%`;
+  return `${p}%`;
+}
 
 // "Neonatal mortality, per 1,000 live births" — the full name a reader needs,
 // including the scale, rather than an abbreviation.

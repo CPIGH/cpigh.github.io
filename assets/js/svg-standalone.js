@@ -50,17 +50,20 @@ const STRIP_PX = new Set(["stroke-width", "font-size", "letter-spacing"]);
 // ignores attributes that do not apply to an element, so this cannot miss a case,
 // where a per-element-type table goes stale the first time the chart gains a mark.
 function inlineComputedStyles(svg) {
-  for (const el of [svg, ...svg.querySelectorAll("*")]) {
-    const computed = getComputedStyle(el);
-
-    for (const prop of [...PAINT, ...TEXT]) {
-      let value = computed.getPropertyValue(prop).trim();
+  const props = [...PAINT, ...TEXT, "color", "visibility", "display"];
+  const snapshot = [svg, ...svg.querySelectorAll("*")].map(el => {
+    const cs = getComputedStyle(el);
+    return [el, props.map(prop => [prop, cs.getPropertyValue(prop).trim()])];
+  });
+  for (const [el, values] of snapshot) {
+    for (let [prop, value] of values) {
+      // An inline var() overrides the resolved presentation attribute in a detached file.
+      el.style?.removeProperty(prop);
       if (!value || value === "normal" || value === "auto") continue;
-
       if (STRIP_PX.has(prop)) value = value.replace(/px$/, "");
-
       el.setAttribute(prop, value);
     }
+    if (!el.getAttribute("style")) el.removeAttribute("style");
   }
 }
 

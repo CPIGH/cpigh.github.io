@@ -11,6 +11,8 @@ import { locations, indicatorIndex, indicator, decompositionIndex, decomposition
 import { locationPicker } from "../../assets/js/location-picker.js";
 import { optionsPanel } from "../../assets/js/figure-options.js";
 import { serializeStandaloneSvg, svgToPngBlob, saveBlob } from "../../assets/js/svg-standalone.js";
+import {setCompassContext} from "../../assets/js/compass-shell.js";
+import {sourceLinks} from "../../assets/js/source-registry.js";
 import { num } from "../../assets/js/format.js";
 import { lineChart, barChart } from "./charts.js";
 
@@ -49,6 +51,7 @@ function syncUrl() {
     if (state.causes === "all") u.set("causes", "all");
   }
   history.replaceState(null, "", `?${u}`);
+  setCompassContext({locs:state.locs,indicator:state.ind});
 }
 
 // Colour follows the location, not its position: removing one never repaints the others.
@@ -72,7 +75,7 @@ const picker = locationPicker($("#picker"), LOCS, state.locs, (next) => {
   }
   state.locs = next;
   render();
-});
+}, {max:MAX});
 function flash(text) {
   const f = $("#flash");
   f.textContent = text; f.hidden = false;
@@ -112,12 +115,15 @@ for (const b of document.querySelectorAll(".dx-tabs [data-view]")) {
 
 function paintControls() {
   for (const b of document.querySelectorAll(".dx-tabs [data-view]")) {
+    b.tabIndex = b.dataset.view === state.view ? 0 : -1;
+    b.setAttribute("aria-controls","main");
     b.setAttribute("aria-selected", String(b.dataset.view === state.view));
   }
   $("#side-trends").hidden = state.view !== "trends";
   $("#side-gap").hidden = state.view !== "gap";
   for (const r of document.querySelectorAll("input[name=ind]")) r.checked = r.value === state.ind;
   const sexes = IX.indicators[state.ind].sexes;
+  if (!sexes.includes(state.sex)) { state.sex = sexes.includes(3) ? 3 : sexes[0]; flash("This indicator is available for both sexes together only. The population selection has been updated."); }
   for (const r of document.querySelectorAll("input[name=sex]")) {
     r.disabled = !sexes.includes(+r.value);
     r.checked = +r.value === state.sex;
@@ -144,18 +150,25 @@ function extras(fig, svgs, tableHtml, csvRows, base) {
     <div class="fig-download"><span class="fig-download-label">Download</span>
       ${svgs.length ? `<button type="button" class="chip" data-f="svg">SVG</button>
       <button type="button" class="chip" data-f="png">PNG</button>` : ""}
-      <button type="button" class="chip" data-f="csv">Data (CSV)</button></div>`;
+      <button type="button" class="chip" data-f="csv">Data (CSV)</button><span role="status" class="download-status"></span></div>`;
   panel.querySelector(".fig-download").addEventListener("click", async (e) => {
-    const f = e.target.closest("[data-f]")?.dataset.f;
-    if (!f) return;
-    const file = `${base}_${stamp()}`;
-    if (f === "csv") saveBlob(new Blob([toCsv(csvRows)], { type: "text/csv" }), `${file}.csv`);
-    // A figure with two panels downloads each as its own file.
-    svgs.forEach(async (svg, i) => {
-      const n = svgs.length > 1 ? `${file}_${i + 1}` : file;
-      if (f === "svg") saveBlob(new Blob([serializeStandaloneSvg(svg)], { type: "image/svg+xml" }), `${n}.svg`);
-      if (f === "png") saveBlob(await svgToPngBlob(svg), `${n}.png`);
-    });
+    const b = e.target.closest("[data-f]");
+    if (!b) return;
+    const f = b.dataset.f, status = panel.querySelector(".download-status");
+    b.disabled = true;
+    try {
+      const file = `${base}_${stamp()}`;
+      if (f === "csv") saveBlob(new Blob([toCsv(csvRows)], { type: "text/csv" }), `${file}.csv`);
+      // A figure with two panels downloads each as its own file.
+      else for (let i = 0; i < svgs.length; i++) {
+        const n = svgs.length > 1 ? `${file}_${i + 1}` : file;
+        if (f === "svg") saveBlob(new Blob([serializeStandaloneSvg(svgs[i])], { type: "image/svg+xml" }), `${n}.svg`);
+        else saveBlob(await svgToPngBlob(svgs[i]), `${n}.png`);
+      }
+      status.textContent = "Downloaded.";
+    } catch (err) {
+      status.textContent = `Could not download: ${err.message}`;
+    } finally { b.disabled = false; }
   });
 }
 
@@ -172,6 +185,8 @@ async function render() {
     main.innerHTML = `<p class="dx-empty">Choose a country or region above to start.</p>`;
     return;
   }
+  main.innerHTML = `<p class="loading-current" role="status">Loading current selection…</p>`;
+  main.setAttribute("aria-busy","true");
   const slow = setTimeout(() => { if (mine === token) main.classList.add("loading"); }, 150);
   try {
     const html = state.view === "trends" ? await trends(main) : await gap(main);
@@ -181,7 +196,7 @@ async function render() {
     if (mine === token) main.innerHTML = `<p class="dx-empty">Could not load the data: ${esc(err.message)}</p>`;
   } finally {
     clearTimeout(slow);
-    if (mine === token) main.classList.remove("loading");
+    if (mine === token) { main.classList.remove("loading"); main.setAttribute("aria-busy","false"); }
   }
 }
 
@@ -206,7 +221,7 @@ async function trends(main) {
           `<span><i class="sw" style="background:var(--series-${s.slot})"></i>${esc(s.name)}</span>`).join("")}</div>
         <div class="chart-host"></div>
         ${missing.length ? `<p class="dx-missing">No ${esc(meta.short.toLowerCase())} data for ${missing.map((s) => esc(s.name)).join(" or ")}.</p>` : ""}
-        <p class="dx-source">Source: ${esc(meta.source)}.${meta.note && sex === state.sex ? ` ${esc(meta.note)}` : ""}
+        <p class="dx-source">Source: ${sourceLinks(meta.source)}. Data build ${IX.meta.built}.${meta.note && sex === state.sex ? ` ${esc(meta.note)}` : ""}
           Values as published, rounded to four significant figures.</p>
       </div>`;
     const fig = $(".dx-fig", main);
@@ -237,7 +252,7 @@ async function gap(main) {
   const isE0 = ms.id === "e0";
 
   return () => {
-    main.innerHTML = files.map((f) => {
+    main.innerHTML = `<p class="scope-warning"><strong>WHO estimates, both sexes:</strong> ${esc(ms.label)}. ${ms.id==="e0"?"Life expectancy covers all ages, not only children.":"Each measure has its own ages and denominator; the before-age-20 measure covers more deaths than under-five mortality."} The reference is the North Atlantic, ${DX.meta.baselineCountries.length} countries pooled, without the United States. ${sourceLinks(DX.meta.source)}. UN IGME's trends may differ.</p>` + files.map((f) => {
       const m = f.measures[ms.id];
       const own = m.country[yi], base = m.base[yi], g = isE0 ? base - own : own - base;
       const said = isE0
@@ -334,6 +349,7 @@ async function gap(main) {
   };
 }
 
+document.querySelector(".dx-tabs").addEventListener("keydown", e=>{if(["ArrowLeft","ArrowRight","Home","End"].includes(e.key)){e.preventDefault();state.view=state.view==="gap"?"trends":"gap";render();document.querySelector(`.dx-tabs [data-view="${state.view}"]`).focus()}});
 render();
 // Charts are drawn to the width they find, so a resize redraws them.
 let resizeT;

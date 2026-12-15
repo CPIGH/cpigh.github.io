@@ -110,9 +110,9 @@ export function rankingTable(host, cfg) {
   const table = document.createElement("table");
   table.innerHTML = `<thead><tr><th class="num rank">#</th>${cols.map((c) =>
     `<th class="${c.num ? "num " : ""}sortable${sortBy === c.key ? " sorted" : ""}"
-         data-col="${c.key}" tabindex="0" role="button"
+         data-col="${c.key}" scope="col"
          aria-sort="${sortBy === c.key ? (dir === 1 ? "ascending" : "descending") : "none"}"
-      >${c.label}${sortBy === c.key ? (dir === 1 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead>`;
+      ><button type="button" class="table-sort">${c.label}${sortBy === c.key ? (dir === 1 ? " ▲" : " ▼") : ""}</button></th>`).join("")}</tr></thead>`;
 
   const unit = asPct ? "%" : ` ${meta.unit}`;
   const tb = document.createElement("tbody");
@@ -130,7 +130,7 @@ export function rankingTable(host, cfg) {
           : r.rate == null ? "–" : `<span class="muted">no change</span>`;
     tr.innerHTML =
       `<td class="num rank">${i + 1}</td>`
-      + `<th scope="row">${r.label}</th>`
+      + `<th scope="row">${r.label}${Math.abs(r.rate??0)>(asPct?0.15:1)?'<span class="rank-flag">Steep trend: check for a crisis or revised estimates</span>':asPct&&r.latest<1?'<span class="rank-flag">Low value: small changes give large rates</span>':""}</th>`
       + `<td class="num${r.wrongWay ? " wrong" : ""}">${rate}</td>`
       + `<td class="num">${num(r.latest, meta)}</td>`
       + `<td class="num">${r.proj == null ? "–" : num(r.proj, meta)}</td>`
@@ -139,6 +139,11 @@ export function rankingTable(host, cfg) {
   });
   table.appendChild(tb);
 
+  // Flags and this warning are from the Compass review version 1.0.0 (ADR-054); the thresholds
+  // are its own, prompts to check rather than findings.
+  const warning=document.createElement("p");warning.className="scope-warning";
+  warning.textContent=`These ranks compare recent trends (${{t10:"the past 10 years",t5:"the past 5 years",t5_10:"5–10 years ago",t10_15:"10–15 years ago"}[w]??w}). They do not measure performance, or say what caused a trend. Recovery from a crisis, a low starting value or revised estimates can put a country at either end. A row is flagged where the trend is steep (a change of more than 15% a year in an outcome that trends proportionally, or more than 1 unit a year in one that trends linearly) or a proportional outcome's value is below 1: a prompt to check, not a finding. Values are point estimates, without uncertainty intervals. Try another trend window under Customize to see whether a rank holds.`;
+  host.appendChild(warning);
   const scroll = document.createElement("div");
   scroll.className = "rank-scroll";
   scroll.appendChild(table);
@@ -147,9 +152,6 @@ export function rankingTable(host, cfg) {
   const sort = (th) => onSort(th.dataset.col);
   table.querySelectorAll("th.sortable").forEach((th) => {
     th.addEventListener("click", () => sort(th));
-    th.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); sort(th); }
-    });
   });
 
   return { rows, meta };

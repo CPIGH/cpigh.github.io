@@ -5,6 +5,9 @@
 // come from the site's data files (assets/data/), fetched only when shown.
 
 import { locations, indicatorIndex, indicator, causesOfDeath, peerProfiles } from "../assets/js/data.js";
+import { setCompassContext } from "../assets/js/compass-shell.js";
+import { sourceLinks, sourceUrls, esc as safe } from "../assets/js/source-registry.js";
+import { renderPolicyCandidates } from "../assets/js/policy-episodes.js";
 import { num } from "../assets/js/format.js";
 import { briefingPdf } from "./briefing.js";
 
@@ -58,7 +61,7 @@ const MATCH = [
 const MIN_WEIGHT = 70;
 // The prototype's "Evidence behind the pathways" is kept as a placeholder until reviewed
 // policy episodes exist (ADR-051): its four records were AI-written and unreviewed.
-const EVIDENCE = "In preparation. Candidate policy episodes, each with its source, the evidence of implementation and the remaining gaps, are being extracted and reviewed before they are shown. Until then this section is a placeholder.";
+const EVIDENCE = "Four preliminary policy records, each linked to its source, can be opened under Policy evidence. None has been reviewed, and none establishes that a policy changed mortality. Before drawing a conclusion about this country, check when a policy was implemented, whether its targets were met, how it was financed, what evidence points the other way, and how it lines up with the data.";
 
 const [LJ, IX, COD, PROF] = await Promise.all([locations(), indicatorIndex(), causesOfDeath(), peerProfiles()]);
 const META = Object.fromEntries(Object.keys(LANDING).filter((id) => IX.indicators[id])
@@ -85,7 +88,7 @@ let state = {
   region: query.get("region") !== "0",
   income: query.get("income") === "1",
   world: query.get("world") === "1",
-  year: null,
+  year: query.has("inspect_year") ? +query.get("inspect_year") - FROM : null,
 };
 let returnFocus = null;
 let view = null;   // what was last drawn, for the briefing
@@ -99,8 +102,10 @@ function syncURL() {
     if (!state.region) q.set("region", "0");
     if (state.income) q.set("income", "1");
     if (state.world) q.set("world", "1");
+    if (state.year != null) q.set("inspect_year", FROM + state.year);
   }
   history.replaceState(null, "", `${location.pathname}${q.size ? "?" + q : ""}`);
+  setCompassContext({locs: state.country ? [state.country, ...(state.peers??[])] : [], indicator:state.indicator});
 }
 
 // ---- Data for one view -------------------------------------------------------------------
@@ -118,6 +123,12 @@ function baseline(file, code) {
     if (v[i] != null && Math.abs(y - 2000) < gap) { gap = Math.abs(y - 2000); best = v[i]; }
   });
   return best;
+}
+
+function baselineYear(file, code) {
+  const v=file.series[code]?.["3"]??[];let year=null,gap=6;
+  file.meta.years.forEach((y,i)=>{if(v[i]!=null && Math.abs(y-2000)<gap){year=y;gap=Math.abs(y-2000)}});
+  return year;
 }
 
 // The countries most like `c` for this indicator, best first, each with its score out of
@@ -147,7 +158,7 @@ function rankPeers(c, file) {
       d += m.w * diff; w += m.w;
       parts.push({ label: matchLabel(m, state.indicator), diff });
     }
-    return { id: p.id, name: byId(p.id).name, w,
+    return { id: p.id, name: byId(p.id).name, w, baselineYear: baselineYear(file, p.id), baselineValue: baseline(file, p.id),
              score: 100 * (1 - d / w),
              closest: parts.sort((x, y) => x.diff - y.diff).slice(0, 2).map((x) => x.label) };
   }).filter((p) => p.w >= MIN_WEIGHT)
@@ -220,13 +231,13 @@ function peerPanel(c, ranked) {
   const full = state.peers.length >= MAX_PEERS;
   const others = COUNTRIES.filter((k) => k.id !== c.id && !shown.some((p) => p.id === k.id));
   return `<div class="peer-panel"><div class="peer-top"><div><h3>Countries like ${esc(c.name)}</h3>
-      <p>${ranked.length ? `Matched on ${esc(metric.label.toLowerCase())} and country context in 2000.` : `No ${esc(metric.label.toLowerCase())} estimate for ${esc(c.name)} around 2000 to match on; add comparison countries yourself.`}</p></div>
+      <p>${ranked.length ? `Provisional matches for ${esc(metric.label.toLowerCase())}, using the indicator near 2000 and available country context.` : `No ${esc(metric.label.toLowerCase())} estimate for ${esc(c.name)} around 2000 to match on; add comparison countries yourself.`}</p></div>
       <button class="text-button" data-action="matching">How matching works ↗</button></div>
     <fieldset style="border:0;padding:0;margin:0"><legend class="sr-only">Select up to two comparison countries</legend>
       <div class="peer-options">${shown.map((p) => `<label class="peer-option" title="${p.closest.length ? `Closest on ${esc(p.closest.join(" and "))}` : "Added by you"}">
         <input type="checkbox" name="peer" value="${p.id}" ${state.peers.includes(p.id) ? "checked" : full ? "disabled" : ""}>
-        <span>${esc(p.name)}<small>${p.score == null ? "added" : `${num(p.score)}/100`}</small></span></label>`).join("")}</div></fieldset>
-    <div class="peer-meta"><span>${state.peers.length}/${MAX_PEERS} selected · ${full ? "Remove a country to choose another." : "Select up to two countries."}
+        <span>${esc(p.name)}<small>${p.score == null ? "added" : `${num(p.score)}/100 · ${p.w}% of the weights · ${p.baselineYear}`}</small></span></label>`).join("")}</div></fieldset>
+    <p class="scope-warning">The matching is provisional: governance, health spending, donor dependence, conflict and further nutrition measures are not in the country profiles. The score uses six dimensions and does not say whether a policy would transfer between countries.</p><div class="peer-meta"><span>${state.peers.length}/${MAX_PEERS} selected · ${full ? "Remove a country to choose another." : "Select up to two countries."}
         <label class="peer-add">Add another <select id="peer-add" ${full ? "disabled" : ""}><option value="">Choose a country…</option>${others.map((k) => `<option value="${k.id}">${esc(k.name)}</option>`).join("")}</select></label></span>
       <button class="text-button" data-action="reset-peers">Use closest matches ↺</button></div></div>`;
 }
@@ -271,7 +282,7 @@ function chart(c, years, series, file) {
     <div class="legend">${series.map((s) => `<span class="legend-item"><span class="legend-line ${s.dash ? "dashed" : ""}" style="--series-color:${s.color}"></span>${esc(s.name)}</span>`).join("")}</div>
     <div class="inspect-bar"><label class="inspect-year" for="inspect-year">Inspect year <select id="inspect-year">${years.map((yr, i) => `<option value="${i}" ${i === yi ? "selected" : ""}>${yr}</option>`).join("")}</select></label>
       <div class="year-readout" aria-live="polite">${series.map((s) => `<span><strong style="color:${s.color}">${esc(s.name)}: ${fmt(s.values[yi], id)}</strong></span>`).join("")}</div></div>
-    <p class="chart-caption">${sparse ? "Survey estimates: each dot is a survey, joined by straight lines. Where two surveys share a year, the one with the larger sample." : "Annual estimates as published, both sexes."} <a href="data/?view=trends&ind=${id}&loc=${toExplorer}">Compare more places in the Data Explorer ↗</a></p>
+    <p class="chart-caption">Source: ${sourceLinks(metric.source)}. Data build ${IX.meta.built}. ${sparse ? "Survey estimates: each dot is a survey, joined by straight lines. Where two surveys share a year, the one with the larger sample." : "Annual estimates as published, both sexes."} <a href="data/?view=trends&ind=${id}&loc=${toExplorer}">Compare more places in the Data Explorer ↗</a></p>
     <details class="table-details"><summary>View exact values</summary><div class="table-scroll"><table><caption>${esc(metric.label)}, ${esc(metric.unit)}</caption>
       <thead><tr><th scope="col">Series</th>${years.map((yr) => `<th scope="col">${yr}</th>`).join("")}</tr></thead>
       <tbody>${series.map((s) => `<tr><th scope="row">${esc(s.name)}</th>${s.values.map((v) => `<td>${fmt(v, id)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details></article>`;
@@ -286,7 +297,7 @@ function causes(c) {
     <div class="cause-list">${cr.rows.map((r) => `<div class="cause-row"><span>${esc(r.name)}</span><strong>${num(r.value)}%</strong>
       <div class="cause-track" aria-hidden="true"><div class="cause-fill" style="width:${Math.min(100, r.value)}%"></div></div></div>`).join("")}</div>
     <div class="cause-foot"><p>${num(cr.deaths)} ${ageText} in ${esc(c.name)}, ${COD.meta.year}, by cause group. The groups do not overlap and add up to 100%; the smaller ones are folded into "All other causes".</p>
-      <p>Source: WHO Global Health Estimates 2023. <a href="data/?view=gap&m=${META[state.indicator].causes === "u5" ? "u20" : "neo"}&loc=${[c.id, ...state.peers].slice(0, 3).join(",")}">Which causes explain the gap to the North Atlantic? ↗</a></p></div></article>`;
+      <p>Source: ${sourceLinks("WHO Global Health Estimates 2023")}. <a href="data/?view=gap&m=${META[state.indicator].causes === "u5" ? "u20" : "neo"}&loc=${[c.id, ...state.peers].slice(0, 3).join(",")}">${META[state.indicator].causes === "u5" ? "Which causes explain the gap to the North Atlantic before age 20 (a wider age range)?" : "Which causes explain the neonatal gap to the North Atlantic?"} ↗</a></p></div></article>`;
 }
 
 function indicatorContext(c) {
@@ -297,19 +308,24 @@ function indicatorContext(c) {
       <h4>Interpretation</h4><p>${metric.group === "nutrition"
         ? "These indicators describe undernutrition. A child may meet more than one definition, so the rates must not be added together. Wasting is a prevalence measure, not the number of episodes over a year."
         : "At least basic includes safely managed services. It is not equivalent to safely managed water, and does not by itself guarantee freedom from contamination."}</p>
-      <p class="context-note">Changes in percentage-based indicators are shown in percentage points (pp). Source: ${esc(metric.source)}.</p></div></article>`;
+      <p class="context-note">Changes in percentage-based indicators are shown in percentage points (pp). Source: ${sourceLinks(metric.source)}.</p></div></article>`;
 }
 
 let token = 0;
 async function render() {
+  const mine = ++token;
+  const workspace = $("#workspace");
+  workspace.setAttribute("aria-busy", "true");
+  try {
   const c = byId(state.country);
   $("#country").value = state.country;
   $("#indicator").value = state.indicator;
   $("#explorer-title").textContent = c ? `${c.name} at a glance` : "Start with a country";
   view = null;
   $("#export").disabled = true;
-  if (!c) { $("#workspace").innerHTML = emptyView(); return; }
-  const mine = ++token;
+  if (!c) { $("#workspace").innerHTML = emptyView(); renderPolicyCandidates(); syncURL(); return; }
+  workspace.innerHTML = `<p class="loading-current" role="status">Loading ${esc(META[state.indicator].label)} for ${esc(c.name)}…</p>`;
+  renderPolicyCandidates(c.id, c.name);
   const file = await indicator(state.indicator);
   if (mine !== token) return;
   const id = state.indicator, metric = META[id];
@@ -318,7 +334,7 @@ async function render() {
   state.peers = state.peers.filter((p) => p !== c.id);
   const { years, series } = seriesFor(c, file);
   const values = series[0].values, li = lastIndex(values);
-  if (state.year == null || state.year >= years.length) state.year = li >= 0 ? li : years.length - 1;
+  if (state.year == null || !Number.isInteger(state.year) || state.year < 0 || state.year >= years.length) state.year = li >= 0 ? li : years.length - 1;
   $("#year-span").textContent = `${years[0]}–${years.at(-1)}`;
   $("#year-span").nextElementSibling.textContent = metric.sparse ? "Survey years" : "Annual estimates";
 
@@ -358,7 +374,7 @@ async function render() {
     : metric.sparse
       ? { label: `Surveys since ${years[0]}`, value: String(values.filter((v) => v != null).length), foot: "national surveys in JME's database" }
       : { label: "Estimates", value: `${years[firstIndex(values)]}–${years[li]}`, foot: "every year, as published", compact: true });
-  $("#workspace").innerHTML = `<div class="metrics">${cards.map((k) => `<div class="metric"><p class="metric-label">${esc(k.label)}</p>
+  $("#workspace").innerHTML = `<section class="briefing-summary" aria-labelledby="summary-title"><h3 id="summary-title">Summary</h3><p><strong>${esc(c.name)}: ${esc(metric.label.toLowerCase())} was ${esc(fmt(values[li],id))} (${esc(metric.unit)}) in ${years[li]}.</strong> ${change ? `${esc(change.word)} ${esc(change.value)} (${esc(change.foot)}).` : "Only one estimate is available."}</p><p class="evidence-questions">Questions for the evidence: what changed in policy and services over this period? Were targets met, services delivered and financing sustained? What else could explain the trend, and what evidence points the other way?</p><p class="evidence-questions">${sourceLinks(metric.source)} · Point estimates, without uncertainty intervals. A trend or a comparison with similar countries does not show the effect of any policy.</p></section><div class="metrics">${cards.map((k) => `<div class="metric"><p class="metric-label">${esc(k.label)}</p>
       <p class="metric-value${k.compact ? " compact" : ""}">${k.html ?? esc(k.value)}</p><p class="metric-foot">${esc(k.foot)}</p></div>`).join("")}</div>
     ${peerPanel(c, ranked)}
     <div class="analysis-grid">${chart(c, years, series, file)}${isMortality(id) ? causes(c) : indicatorContext(c)}</div>`;
@@ -370,7 +386,12 @@ async function render() {
     match: MATCH.map((m) => ({ label: matchLabel(m, id), w: m.w })),
     codYear: COD.meta.year, built: IX.meta.built, url: location.href,
   };
+  syncURL();
+  view.url = location.href;
   $("#export").disabled = false;
+  } catch (err) {
+    if (mine === token) workspace.innerHTML = `<p class="scope-warning" role="alert">Could not load this selection: ${esc(err.message)}. Please try another indicator or reload.</p>`;
+  } finally { if (mine === token) workspace.setAttribute("aria-busy", "false"); }
 }
 
 // ---- Dialogs -----------------------------------------------------------------------------
@@ -387,10 +408,10 @@ function methodContent() {
   const id = state.indicator, f = PROF.meta.features;
   return `<h2 id="dialog-title">Comparable starting points, transparent choices.</h2>
     <p>Countries are matched on where they stood in ${PROF.meta.year}, so the years since show which of them did better. Changing the indicator recalculates the ranking and selects the two closest matches.</p>
-    <h3>What is compared</h3><table class="method-table"><thead><tr><th>Dimension</th><th>Source</th><th>Weight</th></tr></thead><tbody>
-      ${MATCH.map((m) => `<tr><td>${esc(matchLabel(m, id).replace(/^./, (s) => s.toUpperCase()))}</td><td>${esc(m.key === "base" ? META[id].source : `${f[m.key].source}${m.key === "region" ? " (Global Health 2050 regions)" : ""}`)}</td><td>${m.w}%</td></tr>`).join("")}
+    <p class="scope-warning">The matching is provisional. Governance and state capacity, health spending, donor dependence, conflict and further nutrition measures are not in the country profiles. A country is matched only if it has a value for the chosen indicator near ${PROF.meta.year}.</p><h3>What is compared</h3><table class="method-table"><thead><tr><th>Dimension</th><th>Source</th><th>Weight</th></tr></thead><tbody>
+      ${MATCH.map((m) => `<tr><td>${esc(matchLabel(m, id).replace(/^./, (s) => s.toUpperCase()))}</td><td>${sourceLinks(m.key === "base" ? META[id].source : `${f[m.key].source}${m.key === "region" ? " (Global Health 2050 regions)" : ""}`)}</td><td>${m.w}%</td></tr>`).join("")}
     </tbody></table>
-    <h3>How the score is computed</h3>
+    <h3>The comparison countries near ${PROF.meta.year}</h3><p>${view?.peers?.map(p=>`${esc(p.name)}: ${p.baselineYear??"no value to match on"}${p.baselineValue!=null?` (${esc(fmt(p.baselineValue,id))})`:""}; ${p.w??0}% of the weights`).join(". ")??"Choose a country to see its comparison countries."}. The country profiles are for ${PROF.meta.year}; a survey indicator's value may come from up to five years earlier or later.</p><h3>How the score is computed</h3>
     <p>Each difference between two countries is divided by the range of that dimension across all countries (GDP per capita on a log scale); a different region counts as the full range. The weighted differences are added, and the score is 100 × (1 − distance), shown to two significant figures. Where a country lacks a value, the remaining dimensions are reweighted, and a pair is scored only if it shares at least ${MIN_WEIGHT}% of the weight. For a survey indicator, the survey nearest ${PROF.meta.year} (within five years) stands in for its value then. Ties are ordered by name.</p>
     <p class="evidence-warning">The weights are a first choice, not an empirically validated specification. Scores describe how close two countries' starting points were on these few dimensions, not whether policies would transfer between them.</p>`;
 }
@@ -398,9 +419,9 @@ function about() {
   const sources = [...new Set(Object.values(META).map((m) => m.source))];
   openDialog("DATA, SOURCES & INTERPRETATION", `<h2 id="dialog-title">Published estimates, shown as published.</h2>
     <p>Every number on this page is an estimate published by a United Nations agency, WHO or the World Bank, reshaped for display and rounded, never adjusted. Lines join annual estimates; where a source has no estimate for a year, the line breaks.</p>
-    <h3>Sources</h3><ul>${sources.map((s) => `<li>${esc(s)}</li>`).join("")}<li>${esc(COD.meta.source)}, for the causes of death</li><li>World Bank and UN World Population Prospects, for the country profiles used in matching</li></ul>
-    <h3>Indicators</h3><dl>${Object.values(META).map((m) => `<dt>${esc(m.label)}</dt><dd>${esc(m.definition)} Population: ${esc(m.population)}.</dd>`).join("")}</dl>
-    <h3>Causes of death</h3><p>Shares of deaths in the age group in ${COD.meta.year}, both sexes, grouped into ${COD.meta.causes.length} groups that do not overlap and add up to all deaths. Undernutrition is a risk factor that runs across these causes, not a cause of its own. The shares say nothing about which interventions would avert the most deaths.</p>
+    <h3>Sources</h3><ul>${sources.map((s) => `<li>${sourceLinks(s)}</li>`).join("")}<li>${esc(COD.meta.source)}, for the causes of death</li><li>World Bank and UN World Population Prospects, for the country profiles used in matching</li></ul>
+    <p><button data-sources>All sources, with links and coverage ↗</button></p><h3>Indicators</h3><dl>${Object.values(META).map((m) => `<dt>${esc(m.label)}</dt><dd>${esc(m.definition)} Population: ${esc(m.population)}.</dd>`).join("")}</dl>
+    <h3>Causes of death</h3><p>Shares of deaths in the age group in ${COD.meta.year}, both sexes, grouped into ${COD.meta.causes.length} groups that do not overlap and add up to all deaths. Undernutrition raises the risk of dying from many of these causes. Where a death is coded to a nutritional deficiency as its underlying cause, it is counted in “All other causes”. Deaths attributable to undernutrition overlap the underlying causes, so they cannot be added to these shares. The shares say nothing about which interventions would avert the most deaths.</p>
     <h3>Comparison countries and benchmarks</h3><p>Comparison countries are matched on their profile in ${PROF.meta.year} (see "How matching works"). The regional line is the country's UNICEF region, and the income-group and world lines are the World Bank income group and the world; all three are aggregates UN IGME publishes.</p>
     <h3>Go further</h3><p>The <a href="data/">Data Explorer</a> shows more indicators and places, and splits each country's gap to the North Atlantic by cause and age. <a href="trajectories/">Future Trajectories</a> projects where each country is heading by 2050.</p>`);
 }

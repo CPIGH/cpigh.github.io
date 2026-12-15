@@ -234,7 +234,8 @@ function drawPanel(g, d, cfg) {
   // pixel column. The cut is named in the note and the countries stay in the counts.
   const sorted = [...vals].sort((a, b) => a - b);
   const pick = (p) => sorted[Math.min(sorted.length - 1, Math.floor(p * (sorted.length - 1)))];
-  let lo = pick(0.01), hi = pick(0.99);
+  // `fullRange` (the "Show the full range" box above the figure) keeps every value on the axis.
+  let lo = cfg.fullRange ? sorted[0] : pick(0.01), hi = cfg.fullRange ? sorted.at(-1) : pick(0.99);
   if (req != null) { lo = Math.min(lo, req); hi = Math.max(hi, req); }
   // A country the reader asked to see is never trimmed away with the tail.
   for (const p of hl) { lo = Math.min(lo, p.value); hi = Math.max(hi, p.value); }

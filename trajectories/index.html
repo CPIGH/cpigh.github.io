@@ -11,6 +11,7 @@
   <meta name="robots" content="noindex" />
   <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="../assets/css/site.css" />
+<link rel="stylesheet" href="../assets/css/compass.css">
 </head>
 <body>
   <!-- Until launch, with the noindex line above: delete this banner then. -->
@@ -24,6 +25,9 @@
   <main class="wrap">
     <h1>Future Trajectories</h1>
     <p class="tagline">Where a country is heading — the 2050 outlook.</p>
+    <aside class="baseline-warning"><strong>The 2025 values are modelled, and 2050 is a projection.</strong> Mortality is carried one year on from UN IGME's 2024 estimates, and height comes from birth cohorts in NCD-RisC's 2019 round; the math outcomes' years and adjustments are in their notes. The projections continue recent trends and come without uncertainty intervals. <button data-sources>Sources and methods ↗</button></aside>
+    <p class="scope-warning"><strong>The goal:</strong> close half the gap between the 2025 value and the end point by 2050. For mortality and math the end point is the best value on record among countries of more than a million people; for height it is the location's latest value plus the largest 25-year gain on record. Reaching the end point would close the whole gap (100%). These are projections of recent trends, not SDG targets or estimates of what a policy would achieve.</p>
+    <p id="incoming-scope" class="scope-warning" hidden></p>
 
     <!-- Location selection sits above every figure and scopes all of them. Each
          figure then carries only its own display options. -->
@@ -34,7 +38,7 @@
 
     <!-- Figures are collapsible so the page stays navigable as more are added. -->
     <details class="figure-section" id="sec1" open>
-      <summary><span class="sec-title">Five indicators, one country</span>
+      <summary><h2 class="sec-title">Five indicators, one country</h2>
         <span class="sec-sub">most recent value and the 2050 outlook</span></summary>
       <div class="sec-body">
         <details class="customize small">
@@ -90,7 +94,7 @@
     <!-- Collapsed by default: the five-indicator view above is the headline, and the
          page will keep gaining sections like this one. -->
     <details class="figure-section" id="sec2">
-      <summary><span class="sec-title">One indicator, many countries</span>
+      <summary><h2 class="sec-title">One indicator, many countries</h2>
         <span class="sec-sub">the selection compared on a single scale</span></summary>
       <div class="sec-body">
         <div class="fig-controls">
@@ -178,7 +182,7 @@
     <!-- The first figure that is not about a selected location: it draws every country
          at once, so the picker above does not scope it. -->
     <details class="figure-section" id="sec3">
-      <summary><span class="sec-title">How fast countries are moving</span>
+      <summary><h2 class="sec-title">How fast countries are moving</h2>
         <span class="sec-sub">average annual rate of improvement against the pace the goal needs</span></summary>
       <div class="sec-body">
         <!-- One list of highlighted countries, shared with the section below, so a reader who
@@ -235,7 +239,7 @@
     <!-- The same panels as sec3, over the latest value rather than the rate: where countries
          are, not how fast they move. Like sec3 it draws every country. -->
     <details class="figure-section" id="sec5">
-      <summary><span class="sec-title">Where countries are now</span>
+      <summary><h2 class="sec-title">Where countries are now</h2>
         <span class="sec-sub">the latest value across countries</span></summary>
       <div class="sec-body">
         <div class="fig-controls">
@@ -276,7 +280,7 @@
     <!-- Every country on one indicator. Like sec3 it draws them all, so the picker above
          does not scope it either. -->
     <details class="figure-section" id="sec4">
-      <summary><span class="sec-title">Countries ranked</span>
+      <summary><h2 class="sec-title">Countries ranked</h2>
         <span class="sec-sub">how fast each is moving, and how long its goal would take</span></summary>
       <div class="sec-body">
         <div class="fig-controls">
@@ -324,6 +328,8 @@ import { rankingTable } from "./js/ranking-table.js";
 import { locationPicker } from "../assets/js/location-picker.js";
 import { figureDownload } from "./js/figure-download.js";
 import { optionsPanel } from "../assets/js/figure-options.js";
+import {setCompassContext} from "../assets/js/compass-shell.js";
+import {sourceLinks, esc} from "../assets/js/source-registry.js";
 import { num, fullName } from "../assets/js/format.js";
 
 const [L, S] = await Promise.all([locations(), summary()]);
@@ -346,7 +352,7 @@ const list = (k, fallback) => {
 const state = {
   locs: list("loc", ["NGA"]).filter((c) => L.locations[c]),
   outcome: S.outcomes[qs.get("indicator")] ? qs.get("indicator") : "nnm",
-  comparators: list("vs", null),
+  comparators: list("vs", null)?.filter(c=>L.locations[c]).slice(0,2) ?? null,
   fig1: { sexes: ["3"], trends: ["t10"], scale: "linear", layout: "separate", extras: [] },
   fig2: { sexes: ["3"], trends: ["t10"], scale: "linear", rowScale: "shared",
     panelBy: null, layout: "separate", extras: [] },
@@ -389,6 +395,37 @@ for (const fs of document.querySelectorAll("fieldset[data-role='extras']")) {
   ).join(""));
 }
 
+// A shared link's display settings (`cfg`, from the Compass review version 1.0.0, ADR-054).
+// Only declared fields and values the page's own controls offer are accepted. syncUrl writes
+// only what differs from these defaults, so a default view keeps a short link.
+const FIG_DEFAULTS = [null, 1, 2, 3, 4, 5].map((n) => n && JSON.stringify(state[`fig${n}`]));
+const OPEN_DEFAULT = [1, 2, 3, 4, 5].filter((n) => $(`#sec${n}`).open).join();
+let saved = null;
+try { const raw=qs.get("cfg");if(raw && raw.length<14000){const x=JSON.parse(raw);if(x.v===1)saved=x;} } catch {}
+const roles={scale:"scale",rowScale:"rowScale",panels:"panelBy",layout:"layout",display:"display",sex3:"sex",window3:"window",sex4:"sex",window4:"window",sex5:"sex"};
+if(saved){
+ for(let n=1;n<=5;n++){
+  const key=`fig${n}`, incoming=saved[key]??{};
+  for(const fs of document.querySelectorAll(`#sec${n} fieldset[data-role]`)){
+   const role=fs.dataset.role, field=roles[role]??role, allowed=[...fs.querySelectorAll("input")].map(i=>i.value);
+   if(["sexes","trends","extras"].includes(role)){
+    if(Array.isArray(incoming[field])){const val=[...new Set(incoming[field])].filter(v=>allowed.includes(v));if(val.length||role==="extras")state[key][field]=val;}
+   }else {const val=incoming[field]===null?"none":incoming[field];if(allowed.includes(val))state[key][field]=val==="none"?null:val;}
+  }
+  if(typeof incoming.fullRange==="boolean")state[key].fullRange=incoming.fullRange;
+ }
+ if(S.outcomes[saved.outcome4])state.outcome4=saved.outcome4;
+ if(["label","latest","rate","proj","years"].includes(saved.fig4?.sortBy))state.fig4.sortBy=saved.fig4.sortBy;
+ if([-1,1,null].includes(saved.fig4?.sortDir))state.fig4.sortDir=saved.fig4.sortDir;
+ if(Array.isArray(saved.open))for(let n=1;n<=5;n++)document.querySelector(`#sec${n}`).open=saved.open.includes(n);
+ if(saved.source!==S.meta.built){const w=document.createElement("p");w.className="scope-warning";w.textContent=`This link was made with the data built on ${saved.source??"an earlier date"}. They have since been rebuilt (${S.meta.built}), so some numbers may differ from what was shared.`;document.querySelector(".baseline-warning").after(w);}
+}
+for(let n=1;n<=5;n++)for(const fs of document.querySelectorAll(`#sec${n} fieldset[data-role]`)){
+ const role=fs.dataset.role,field=roles[role]??role,val=state[`fig${n}`][field];
+ for(const input of fs.querySelectorAll("input"))input.checked=Array.isArray(val)?val.includes(input.value):input.value===(val??"none");
+}
+const from=qs.get("from_indicator");if(from){const dest=$("#incoming-scope");dest.hidden=false;dest.textContent=from==="u5mr"?"This page does not project under-five mortality. Mortality from birth to age 20 is shown instead, a wider age range. Your places are kept.":["q5_14","q10_19"].includes(from)?"This page projects mortality at ages 5–19, a different age range from the indicator you came from. Your places are kept.":"This page does not project the indicator you came from. Your places are kept; choose one of the outcomes below.";}
+
 // An indicator picker lists the five always and an extra only once that figure's
 // Customize has ticked it, so the two controls cannot disagree about what it contains.
 // Both figures with a picker share this; `pick` names the state field holding the choice.
@@ -419,8 +456,10 @@ function defaultComparators() {
     .filter((c) => L.locations[c].type === "country" && regions.has(L.locations[c].region)
       && !state.locs.includes(c))
     .sort((a, b) => (L.locations[b].pop ?? 0) - (L.locations[a].pop ?? 0))
-    .slice(0, 5);
+    .slice(0, 2);
 }
+
+const limit=document.createElement("p");limit.id="comparator-limit";limit.className="review-callout";limit.setAttribute("role","status");limit.textContent="Up to two comparison countries. By default, the two most populous countries in the region of your selection, not countries matched for similarity.";$("#comparators").after(limit);
 
 const byLabel = codes.map((c) => [L.locations[c].label, c])
   .sort((a, b) => a[0].localeCompare(b[0]));
@@ -485,7 +524,8 @@ $("#comparators").addEventListener("change", (e) => {
   e.target.value = "";
   if (!c) return;
   const cs = comparators();
-  if (!cs.includes(c) && !state.locs.includes(c)) state.comparators = [...cs, c];
+  if (!cs.includes(c) && !state.locs.includes(c) && cs.length < 2) state.comparators = [...cs, c];
+  if (cs.length >= 2) $("#comparator-limit").textContent = "Two comparison countries chosen. Remove one to add another.";
   paintCompChips(); renderFig2(); syncUrl();
 });
 
@@ -637,7 +677,8 @@ function tercileNote() {
 // control rather than leaving an empty "Notes" affordance under the figure.
 function setNote(sel, text) {
   const p = $(sel);
-  p.textContent = text ?? "";
+  p.dataset.plainNotes = text ?? "";
+  p.innerHTML = text ? `${esc(text)}<br><span class="source-links">${sourceLinks("UN IGME 2025; GBD 2023; NCD-RisC 2020; OECD PISA 2025; Gust Hanushek Woessmann 2024")}</span>` : "";
   const box = p.closest(".fig-notes");
   if (box) { box.hidden = !text; if (!text) box.open = false; }
 }
@@ -691,7 +732,7 @@ function renderFig1() {
       () => `five-indicators-${byOutcome ? "by-indicator-" : ""}${state.locs.length}-locations`,
       // The notes are READ OFF THE PAGE rather than rebuilt, so a downloaded figure
       // cannot end up saying something the paragraph beside it does not.
-      () => ({ title: figTitle, notes: $("#fig1-note").textContent }),
+      () => ({ title: figTitle, notes: $("#fig1-note").dataset.plainNotes }),
       // The same config, drawn again off-screen for the page or slide the reader picks. The
       // panel count bounds how many columns are worth trying there.
       { draw: (h, o) => prospectGrid(h, { ...cfg, ...o }),
@@ -739,7 +780,7 @@ function renderFig1() {
       () => target.querySelector("svg.prospect-svg"),
       () => `five-indicators-${L.locations[code].label}`,
       // Every block on screen shares one note paragraph, so every download carries it.
-      () => ({ title: figTitle, notes: $("#fig1-note").textContent }),
+      () => ({ title: figTitle, notes: $("#fig1-note").dataset.plainNotes }),
       { draw: (h) => prospectChart(h, cfg) },
     );
   }
@@ -1087,6 +1128,15 @@ function rankingNote(res, o) {
   return notes.filter(Boolean).join(" ");
 }
 
+function distributionRange(host,key,res){
+ // Values past the 1st and 99th percentiles are cut from the axis but still counted; say how
+ // many, and offer the full range (from the Compass review version 1.0.0, ADR-054).
+ const clipped=res.clipped??0, full=!!state[key].fullRange;
+ if(!clipped&&!full)return;
+ const box=document.createElement("div");box.className="distribution-warning";
+ box.innerHTML=`${full?"":`<strong>${clipped} ${clipped===1?"value lies":"values lie"} beyond the ends of the axis.</strong> They are still counted. `}<label class="range-toggle"><input type="checkbox" ${full?"checked":""}> Show the full range (extreme values squeeze the rest)</label>`;
+ host.prepend(box);box.querySelector("input").onchange=e=>{if(e.target.checked)state[key].fullRange=true;else delete state[key].fullRange;key==="fig3"?renderFig3():renderFig5();syncUrl()};
+}
 function renderFig3() {
   if (!$("#sec3").open) return;
   const host = $("#fig3");
@@ -1099,6 +1149,7 @@ function renderFig3() {
   const cfg = { summary: S, locations: L, outcomeList: keys, ...state.fig3, title,
     highlight: state.highlight };
   const res = changeDistribution(host, cfg);
+  distributionRange(host, cfg.measure === "level" ? "fig5" : "fig3", res);
 
   if (!res.drawn.length) {
     emptyFigure(host, "No indicator has enough countries with a trend on this window.");
@@ -1111,7 +1162,7 @@ function renderFig3() {
     opts3,
     () => host.querySelector("svg.dist-svg"),
     () => `annual-change-${state.fig3.display}`,
-    () => ({ title, notes: $("#fig3-note").textContent }),
+    () => ({ title, notes: $("#fig3-note").dataset.plainNotes }),
     { draw: (h, o) => changeDistribution(h, { ...cfg, ...o }), maxCols: res.drawn.length },
   );
   setNote("#fig3-note", distributionNote(res));
@@ -1127,6 +1178,7 @@ function renderFig5() {
   const cfg = { summary: S, locations: L, outcomeList: keys, ...state.fig5, title,
     measure: "level", highlight: state.highlight };
   const res = changeDistribution(host, cfg);
+  distributionRange(host, cfg.measure === "level" ? "fig5" : "fig3", res);
 
   if (!res.drawn.length) {
     emptyFigure(host, "No indicator has enough countries with a value for this sex.");
@@ -1139,7 +1191,7 @@ function renderFig5() {
     opts,
     () => host.querySelector("svg.dist-svg"),
     () => `latest-value-${state.fig5.display}`,
-    () => ({ title, notes: $("#fig5-note").textContent }),
+    () => ({ title, notes: $("#fig5-note").dataset.plainNotes }),
     { draw: (h, o) => changeDistribution(h, { ...cfg, ...o }), maxCols: res.drawn.length },
   );
   setNote("#fig5-note", levelNote(res));
@@ -1353,7 +1405,7 @@ function renderFig2() {
       title: state.fig2.layout === "indicators"
         ? `Five indicators, a panel each: prospects by ${S.meta.targetYear}`
         : `${fullName(S.outcomes[state.outcome])}: prospects by ${S.meta.targetYear}`,
-      notes: $("#fig2-note").textContent,
+      notes: $("#fig2-note").dataset.plainNotes,
     }),
     layout,
   );
@@ -1404,7 +1456,27 @@ function syncUrl() {
   if (state.outcome !== "nnm") u.set("indicator", state.outcome);
   if (state.comparators) u.set("vs", state.comparators.join(","));
   if (state.highlight.length) u.set("hl", state.highlight.join(","));
+  const cfg = {};
+  for (let n = 1; n <= 5; n++) if (JSON.stringify(state[`fig${n}`]) !== FIG_DEFAULTS[n]) cfg[`fig${n}`] = state[`fig${n}`];
+  if (state.outcome4 !== "nnm") cfg.outcome4 = state.outcome4;
+  const open = [1, 2, 3, 4, 5].filter((n) => $(`#sec${n}`).open);
+  if (open.join() !== OPEN_DEFAULT) cfg.open = open;
+  if (Object.keys(cfg).length) u.set("cfg", JSON.stringify({ v: 1, source: S.meta.built, ...cfg }));
+  if (qs.has("from_indicator")) u.set("from_indicator", qs.get("from_indicator"));
   history.replaceState(null, "", u.toString() ? `?${u}` : location.pathname);
+  const back = { nnm: "nmr", q0_20: "u5mr", q5_19: "q5_14" };
+  setCompassContext({ locs: state.locs, indicator: back[state.outcome] ?? "u5mr" });
+  // Each section's heading says which sexes and trend windows it shows.
+  const SEXES = { 1: "male", 2: "female", 3: "both sexes" };
+  const WINDOWS = { t10: "past 10 years", t5: "past 5 years", t5_10: "5–10 years ago", t10_15: "10–15 years ago" };
+  for (let n = 1; n <= 5; n++) {
+    const section = $(`#sec${n}`);
+    let pill = section.querySelector(".view-state");
+    if (!pill) { pill = document.createElement("span"); pill.className = "view-state"; section.querySelector(":scope>summary").append(pill); }
+    const o = state[`fig${n}`];
+    pill.textContent = [(o.sexes ?? [o.sex]).map((v) => SEXES[v]).join(" + "),
+      (o.trends ?? (o.window ? [o.window] : [])).map((w) => WINDOWS[w] ?? w).join(" + ")].filter(Boolean).join(" · ");
+  }
 }
 
 locationPicker($("#picker"), L.locations, state.locs, (next) => {
@@ -1442,6 +1514,8 @@ addEventListener("resize", () => {
   t = setTimeout(() => { renderFig1(); renderFig2(); renderFig3(); renderFig5(); }, 150);
 });
 
+for(let n=1;n<=5;n++)document.querySelector(`#sec${n}`).addEventListener("toggle",syncUrl);
+syncUrl();
 paintCompChips();
 paintHighlightChips();
 renderFig1();

@@ -45,7 +45,7 @@
 //   2. The axis block height is measured from its contents (rule, ticks, tick labels,
 //      title), not chosen. Trimming it clips the title.
 
-import { num, fullName, printsExactly } from "../../assets/js/format.js";
+import { num, fullName, printsExactly, pct } from "../../assets/js/format.js";
 import { optionsPanel } from "../../assets/js/figure-options.js";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -809,7 +809,7 @@ export function prospectChart(host, cfg) {
           + `(${pr.from}–${pr.to})\n${num(pr.proj, meta)} ${meta.unit} by `
           + `${S.meta.targetYear} if this trend continues`
           + `${held ? " — held at the most this measure can be" : ""}`
-          + `\n${num(pr.pct * 100)}% of the gap to the end point closed — `
+          + `\n${pct(pr.pct)} of the gap to the end point closed — `
           + `${STATUS[st]?.label}`));
         svg.appendChild(g);
 
@@ -1269,7 +1269,7 @@ export function prospectGrid(host, cfg) {
             + `${windowLabel(pr.window)} trend (${pr.from}–${pr.to})\n`
             + `${num(pr.proj, r.meta)} ${r.meta.unit} by ${S.meta.targetYear} if this trend continues`
             + `${held ? " — held at the most this measure can be" : ""}\n`
-            + `${num(pr.pct * 100)}% of the gap to the end point closed — `
+            + `${pct(pr.pct)} of the gap to the end point closed — `
             + `${STATUS[st]?.label}`));
           svg.appendChild(g);
 
@@ -1721,7 +1721,7 @@ function tableView(panels, cfg) {
             `<td>${windowLabel(pr.window)} <span class="muted">(${pr.from}–${pr.to})</span></td>` +
             `<td class="num">${latest}</td>${end}` +
             `<td class="num">${num(pr.proj, r.meta)}</td>` +
-            `<td class="num">${pr.pct == null ? "–" : num(pr.pct * 100) + "%"}</td>` +
+            `<td class="num">${pr.pct == null ? "–" : pct(pr.pct)}</td>` +
             `<td>${st ? STATUS[st].label : "–"}</td>`);
         }
       }
